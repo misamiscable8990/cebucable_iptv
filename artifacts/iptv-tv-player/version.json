@@ -1,6 +1,6 @@
 {
-  "version": "1.0.40",
-  "versionCode": 41,
-  "apkUrl": "https://github.com/misamiscable8990/cebucable_iptv/releases/download/v1.0.40/app-release.apk",
-  "releaseNotes": "CEBU CABLE IPTV v1.0.40 release: Optimized low-latency UDP multicast stream engine for simultaneous multi-channel playback."
+  "version": "1.0.41",
+  "versionCode": 42,
+  "apkUrl": "https://github.com/misamiscable8990/cebucable_iptv/releases/download/v1.0.41/app-release.apk",
+  "releaseNotes": "CEBU CABLE IPTV v1.0.41 release: Muted audio across all channels for video-only monitoring."
 }

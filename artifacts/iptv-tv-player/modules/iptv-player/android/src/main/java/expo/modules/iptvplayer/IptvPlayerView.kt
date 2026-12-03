@@ -51,6 +51,7 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
   private val libVlc = LibVLC(
     context.applicationContext,
     arrayListOf(
+      "--no-audio",
       "--no-video-title-show",
       "--no-spu",
       "--no-osd",
@@ -84,16 +85,16 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
       LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
     )
     mediaPlayer.attachViews(videoLayout, null, true, false)
-    applyAspectRatio()
+    applyMuteAndAspectRatio()
 
     mediaPlayer.setEventListener { event ->
       when (event.type) {
         MediaPlayer.Event.Vout,
         MediaPlayer.Event.Playing,
         MediaPlayer.Event.ESAdded -> {
-          post { applyAspectRatio() }
-          postDelayed({ applyAspectRatio() }, 200)
-          postDelayed({ applyAspectRatio() }, 500)
+          post { applyMuteAndAspectRatio() }
+          postDelayed({ applyMuteAndAspectRatio() }, 200)
+          postDelayed({ applyMuteAndAspectRatio() }, 500)
         }
         MediaPlayer.Event.EncounteredError -> {
           post {
@@ -114,13 +115,14 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     val height = bottom - top
     if (width > 0 && height > 0) {
       videoLayout.layout(0, 0, width, height)
-      applyAspectRatio()
+      applyMuteAndAspectRatio()
     }
   }
 
-  private fun applyAspectRatio() {
+  private fun applyMuteAndAspectRatio() {
     if (released) return
     try {
+      mediaPlayer.volume = 0
       mediaPlayer.aspectRatio = "16:9"
       mediaPlayer.scale = 0f
     } catch (_: Exception) {}
@@ -135,6 +137,7 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
       try {
         mediaPlayer.stop()
         val media = Media(libVlc, Uri.parse(url))
+        media.addOption(":no-audio")
         media.addOption(":aspect-ratio=16:9")
         media.addOption(":custom-aspect-ratio=16:9")
         media.addOption(":crop=16:9")
@@ -144,10 +147,11 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         media.addOption(":clock-synchro=0")
         mediaPlayer.media = media
         media.release()
+        mediaPlayer.volume = 0
         mediaPlayer.play()
-        applyAspectRatio()
-        postDelayed({ applyAspectRatio() }, 200)
-        postDelayed({ applyAspectRatio() }, 500)
+        applyMuteAndAspectRatio()
+        postDelayed({ applyMuteAndAspectRatio() }, 200)
+        postDelayed({ applyMuteAndAspectRatio() }, 500)
         isPausedByLifecycle = false
       } catch (_: Exception) {
         onStreamError(
@@ -194,6 +198,7 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
           val url = activeUrl
           if (url != null) {
             val media = Media(libVlc, Uri.parse(url))
+            media.addOption(":no-audio")
             media.addOption(":aspect-ratio=16:9")
             media.addOption(":custom-aspect-ratio=16:9")
             media.addOption(":crop=16:9")
@@ -203,10 +208,11 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
             media.addOption(":clock-synchro=0")
             mediaPlayer.media = media
             media.release()
+            mediaPlayer.volume = 0
             mediaPlayer.play()
-            applyAspectRatio()
-            postDelayed({ applyAspectRatio() }, 200)
-            postDelayed({ applyAspectRatio() }, 500)
+            applyMuteAndAspectRatio()
+            postDelayed({ applyMuteAndAspectRatio() }, 200)
+            postDelayed({ applyMuteAndAspectRatio() }, 500)
           }
         } catch (_: Exception) {}
       }

@@ -1,19 +1,20 @@
 # CEBU CABLE IPTV — TV Player & CCTV Channel Monitor
 
-An ultra-responsive, high-performance Android TV IPTV Application & CCTV Multi-Channel Monitor engineered for live multicast TV streaming, real-time channel health monitoring, native hardware decoding via LibVLC, and seamless 10-foot remote control navigation.
+An ultra-responsive, high-performance Android TV IPTV Application & CCTV Multi-Channel Monitor engineered for live multicast TV streaming, real-time channel health monitoring, video-only muted stream playback, native hardware decoding via LibVLC, and seamless 10-foot remote control navigation.
 
 ---
 
 ## 📺 Overview
 
-**CEBU CABLE IPTV** is a native-performance IPTV TV Player & Multi-Stream Monitor designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it features an optimized low-latency **CCTV-Style 30-Channel Live Monitor Grid** playing 30 live UDP multicast IP channels simultaneously with real-time stream health and freeze/no-video detection, alongside full-screen inspect playback.
+**CEBU CABLE IPTV** is a native-performance IPTV TV Player & Multi-Stream Monitor designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it features an optimized low-latency **CCTV-Style 30-Channel Live Monitor Grid** playing 30 live video-only UDP multicast IP channels simultaneously with muted audio, real-time stream health and freeze/no-video detection, alongside full-screen inspect playback.
 
 ---
 
 ## ✨ Key Features
 
 ### 1. 📹 CCTV 30-Channel Simultaneous Live Multicast Grid
-- **30 Live Streams Per Page:** Displays 30 live video channels simultaneously in a 6 columns x 5 rows CCTV monitoring matrix.
+- **30 Live Video Streams Per Page:** Displays 30 live video-only channels simultaneously in a 6 columns x 5 rows CCTV monitoring matrix.
+- **Muted Audio Across All Channels:** Audio is natively muted (`--no-audio`, `volume = 0`) across all channels for video-only monitoring, eliminating audio overlap and saving system resources.
 - **Optimized Low-Latency UDP Engine:** Tuned LibVLC caching (`300ms`), `--clock-jitter=0`, and `--no-spu` for instant simultaneous multi-stream playback start without stream stalls.
 - **Page Pagination (30 CH/Page):** Easily paginates across all 90+ channels (Page 1: CH 01–30, Page 2: CH 31–60, Page 3: CH 61–90).
 - **Real-Time Stream Health & Freeze Detection:**
@@ -108,4 +109,4 @@ To compile the production signed APK for deployment:
 
 - **Developer:** Paul David Caburnay
 - **Project:** CEBU CABLE IPTV
-- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.40`
+- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.41`
