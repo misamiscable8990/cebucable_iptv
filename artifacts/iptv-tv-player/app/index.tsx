@@ -3,10 +3,14 @@ import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
+  BackHandler,
   DeviceEventEmitter,
+  FlatList,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import PlayerSurface from '@/components/PlayerSurface';
@@ -55,12 +59,16 @@ function webKeyCode(key: string): number | null {
 export default function HomeScreen() {
   useKeepAwake();
   const { updateStatus, triggerAppUpdate } = useAppUpdate();
+  const { width } = useWindowDimensions();
   const [currentId, setCurrentId] = useState<string | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [overlayOpen, setOverlayOpen] = useState(false);
   const [numberInput, setNumberInput] = useState('');
   const [invalidNumber, setInvalidNumber] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [currentChannelOSD, setCurrentChannelOSD] = useState<Channel | null>(null);
 
+  const listRef = useRef<FlatList<Channel> | null>(null);
   const numberInputRef = useRef('');
   const numberTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,6 +90,7 @@ export default function HomeScreen() {
 
   const commitChannel = useCallback((channel: Channel) => {
     setCurrentId(channel.id);
+    setSelectedIndex(channel.number - 1);
     setPlaybackError(null);
     setInvalidNumber(false);
     numberInputRef.current = '';
@@ -93,6 +102,35 @@ export default function HomeScreen() {
     showChannelOSD(channel);
     void AsyncStorage.setItem(STORAGE_KEY, channel.id).catch(() => {});
   }, [showChannelOSD]);
+
+  const scrollToChannelIndex = useCallback((index: number) => {
+    requestAnimationFrame(() => {
+      try {
+        listRef.current?.scrollToIndex({
+          index,
+          animated: true,
+          viewPosition: 0.4,
+        });
+      } catch {
+        listRef.current?.scrollToOffset({
+          offset: index * 58,
+          animated: true,
+        });
+      }
+    });
+  }, []);
+
+  const toggleOverlay = useCallback(() => {
+    setOverlayOpen((prev) => {
+      const nextState = !prev;
+      if (nextState && currentChannel) {
+        const idx = currentChannel.number - 1;
+        setSelectedIndex(idx);
+        scrollToChannelIndex(idx);
+      }
+      return nextState;
+    });
+  }, [currentChannel, scrollToChannelIndex]);
 
   useEffect(() => {
     let active = true;
@@ -107,6 +145,7 @@ export default function HomeScreen() {
         const initialChannel = savedChannel ?? channels[0];
         if (initialChannel) {
           setCurrentId(initialChannel.id);
+          setSelectedIndex(initialChannel.number - 1);
           showChannelOSD(initialChannel);
         }
       }
@@ -126,8 +165,18 @@ export default function HomeScreen() {
     const nextChan = channels[nextIndex];
     if (nextChan) {
       commitChannel(nextChan);
+      setSelectedIndex(nextIndex);
+      if (overlayOpen) scrollToChannelIndex(nextIndex);
     }
-  }, [commitChannel, currentChannel?.number]);
+  }, [commitChannel, currentChannel?.number, overlayOpen, scrollToChannelIndex]);
+
+  const moveSelection = useCallback((step: number) => {
+    setSelectedIndex((prev) => {
+      const nextIndex = Math.max(0, Math.min(channels.length - 1, prev + step));
+      scrollToChannelIndex(nextIndex);
+      return nextIndex;
+    });
+  }, [scrollToChannelIndex]);
 
   const appendChannelDigit = useCallback((digit: string) => {
     const nextInput = `${numberInputRef.current}${digit}`;
@@ -182,14 +231,29 @@ export default function HomeScreen() {
       return;
     }
 
-    // Arrow Down (20) / Arrow Up (19) / Channel Up (166) / Channel Down (167)
-    if (keyCode === 20 || keyCode === 167) {
-      changeChannelByStep(1);
+    // Arrow Down (20) / Arrow Up (19)
+    if (keyCode === 20) {
+      if (overlayOpen) {
+        moveSelection(1);
+      } else {
+        changeChannelByStep(1);
+      }
       return;
     }
 
-    if (keyCode === 19 || keyCode === 166) {
-      changeChannelByStep(-1);
+    if (keyCode === 19) {
+      if (overlayOpen) {
+        moveSelection(-1);
+      } else {
+        changeChannelByStep(-1);
+      }
+      return;
+    }
+
+    // Channel Up (166) / Channel Down (167)
+    if (keyCode === 166 || keyCode === 167) {
+      const step = keyCode === 167 ? 1 : -1;
+      changeChannelByStep(step);
       return;
     }
 
@@ -215,8 +279,14 @@ export default function HomeScreen() {
         return;
       }
 
-      if (currentChannel) {
-        showChannelOSD(currentChannel);
+      if (overlayOpen) {
+        const channel = channels[selectedIndex];
+        if (channel) {
+          commitChannel(channel);
+          setOverlayOpen(false);
+        }
+      } else {
+        toggleOverlay();
       }
       return;
     }
@@ -224,8 +294,10 @@ export default function HomeScreen() {
     appendChannelDigit,
     changeChannelByStep,
     commitChannel,
-    currentChannel,
-    showChannelOSD,
+    moveSelection,
+    overlayOpen,
+    selectedIndex,
+    toggleOverlay,
     triggerAppUpdate,
   ]);
 
@@ -261,6 +333,18 @@ export default function HomeScreen() {
   }, [handleRemoteKey]);
 
   useEffect(() => {
+    if (!overlayOpen) return;
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setOverlayOpen(false);
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [overlayOpen]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'background' || nextAppState === 'inactive') {
         if (numberTimerRef.current) {
@@ -281,6 +365,47 @@ export default function HomeScreen() {
     if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
   }, []);
 
+  const renderOverlayChannel = useCallback(
+    ({ item, index }: { item: Channel; index: number }) => {
+      const isPlaying = item.id === currentChannel?.id;
+      const isSelected = index === selectedIndex;
+
+      return (
+        <Pressable
+          accessibilityRole="button"
+          focusable
+          onFocus={() => setSelectedIndex(index)}
+          onPress={() => {
+            commitChannel(item);
+            setOverlayOpen(false);
+          }}
+          style={[
+            styles.overlayRow,
+            isSelected && styles.overlayRowSelected,
+          ]}
+          testID={`channel-overlay-${item.number}`}
+        >
+          <Text style={[styles.overlayNum, isSelected && styles.selectedText]}>
+            {item.number}
+          </Text>
+          <View style={[styles.channelLogoBadge, isSelected && styles.logoBadgeSelected]}>
+            <Feather name="tv" size={15} color={isSelected ? theme.primary : '#FFFFFF'} />
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[styles.overlayName, isSelected && styles.selectedText]}
+          >
+            {item.name}
+          </Text>
+          {isPlaying ? <View style={styles.playingLiveDot} /> : null}
+        </Pressable>
+      );
+    },
+    [commitChannel, currentChannel?.id, selectedIndex],
+  );
+
+  const overlayWidth = Math.min(width * 0.42, 420);
+
   return (
     <View style={styles.fullscreenScreen}>
       <StatusBar hidden translucent />
@@ -298,7 +423,7 @@ export default function HomeScreen() {
       ) : null}
 
       {/* Top-Level Channel Info OSD Banner */}
-      {currentChannelOSD && !numberInput && !invalidNumber ? (
+      {currentChannelOSD && !numberInput && !invalidNumber && !overlayOpen ? (
         <View pointerEvents="none" style={styles.channelOSDBanner}>
           <View style={styles.liveDot} />
           <Text style={styles.channelOSDNum}>
@@ -318,12 +443,12 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* True Full-Screen Player View */}
+      {/* True Full-Screen Player View (always playing underneath) */}
       <View style={styles.fullscreenPlayerFrame}>
         {currentChannel ? (
           <PlayerSurface
             streamUrl={currentChannel.url}
-            remoteEnabled={true}
+            remoteEnabled={!overlayOpen}
             onError={setPlaybackError}
           />
         ) : null}
@@ -335,6 +460,42 @@ export default function HomeScreen() {
           </View>
         ) : null}
       </View>
+
+      {/* Left-Side Translucent Channel List Overlay (70% opacity) */}
+      {overlayOpen ? (
+        <View style={[styles.leftOverlayContainer, { width: overlayWidth }]}>
+          <View style={styles.overlayHeader}>
+            <Text style={styles.overlayBrandText}>CEBU CABLE IPTV</Text>
+            <Text style={styles.overlayCategoryText}>
+              All Channels ({channels.length})
+            </Text>
+          </View>
+          <FlatList
+            ref={listRef}
+            data={channels}
+            keyExtractor={(item) => item.id}
+            renderItem={renderOverlayChannel}
+            initialNumToRender={14}
+            windowSize={10}
+            maxToRenderPerBatch={14}
+            getItemLayout={(_, index) => ({
+              length: 58,
+              offset: 58 * index,
+              index,
+            })}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.overlayListContent}
+          />
+          <View style={styles.overlayFooter}>
+            <Text style={styles.footerCreditsText}>
+              Developed and maintained by Paul David Caburnay
+            </Text>
+            <Text style={styles.footerVersionText}>
+              © 2026 Made with dedication and passion v{CURRENT_VERSION}
+            </Text>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -353,6 +514,110 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     backgroundColor: theme.playerBlack,
+  },
+  leftOverlayContainer: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(10, 15, 30, 0.70)',
+    paddingTop: 36,
+    paddingBottom: 20,
+    paddingHorizontal: 22,
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(255, 255, 255, 0.12)',
+    zIndex: 9999,
+    elevation: 999,
+  },
+  overlayHeader: {
+    marginBottom: 16,
+    paddingHorizontal: 4,
+  },
+  overlayBrandText: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+  },
+  overlayCategoryText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 4,
+    letterSpacing: 0.5,
+  },
+  overlayListContent: {
+    paddingVertical: 6,
+  },
+  overlayRow: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    marginBottom: 6,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  overlayRowSelected: {
+    borderColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.20)',
+  },
+  overlayNum: {
+    width: 28,
+    color: 'rgba(255, 255, 255, 0.75)',
+    fontSize: 15,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  channelLogoBadge: {
+    width: 36,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoBadgeSelected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+  },
+  overlayName: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+  selectedText: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  playingLiveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: theme.primary,
+    marginRight: 4,
+  },
+  overlayFooter: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.12)',
+    paddingTop: 12,
+    marginTop: 10,
+    paddingHorizontal: 4,
+  },
+  footerCreditsText: {
+    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  footerVersionText: {
+    color: theme.primary,
+    fontSize: 11,
+    fontWeight: '800',
+    marginTop: 2,
   },
   numberEntryOverlay: {
     position: 'absolute',

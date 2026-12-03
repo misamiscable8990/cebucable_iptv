@@ -6,30 +6,38 @@ An ultra-responsive, high-performance Android TV IPTV Application engineered for
 
 ## 📺 Overview
 
-**CEBU CABLE IPTV** is a native-performance IPTV TV Player designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it provides instant UDP/RTP multicast video streaming in **Permanent True Full-Screen Playback Mode**, automatic aspect ratio zoom fitting, and direct D-Pad remote control channel switching.
+**CEBU CABLE IPTV** is a native-performance IPTV TV Player designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it provides instant UDP/RTP multicast video streaming in **True Full-Screen Playback Mode**, automatic aspect ratio zoom fitting, a **70% Translucent Left-Side Channel List Overlay** toggled with the remote **OK button**, and direct D-Pad navigation.
 
 ---
 
 ## ✨ Key Features
 
-### 1. 🎥 Permanent True Full-Screen Playback Mode
-- **Edge-to-Edge Video View:** Video playback occupies 100% of the display with zero borders, paddings, or margins.
+### 1. 🎥 True Full-Screen Playback Mode & Fit-Zoom Adjust
+- **Edge-to-Edge Video View:** Video playback fills 100% of the display with zero borders, paddings, or margins.
 - **Aspect Ratio Fit & Zoom Adjust:** Video automatically fits and zoom-adjusts to fill the entire TV screen edge-to-edge without horizontal black bars across both HD (16:9) and SD (4:3) streams.
-- **OSD Channel Banner:** Displays a sleek top-left channel info banner (`CH XX` + Channel Name) for 3.5s on channel change or when pressing OK/Enter on the remote.
+- **OSD Channel Banner:** Displays a sleek top-left channel info banner (`CH XX` + Channel Name) for 3.5s on channel change.
 
-### 2. 🎮 Android TV Remote Control Integration
-- **Arrow Up / Down & Channel Up / Down:** Instantly steps through live channels in true full-screen playback.
+### 2. 📋 Translucent Left-Side Channel List Overlay (70% Opacity)
+- **OK Button Toggle:** Pressing the **OK / Enter** button on the TV remote toggles the left-side channel menu on and off directly over the playing video.
+- **70% Opacity Overlay:** Translucent dark backdrop (`rgba(10, 15, 30, 0.70)`) lets the live stream remain visible behind the channel menu.
+- **Channel Row Styling:** Displays row number, TV logo badge, channel name, and live active dot. The selected row features a prominent rounded white border highlight matching Android TV design guidelines.
+
+### 3. 🎮 Android TV Remote Control Integration
+- **D-Pad Arrow Navigation:**
+  - **Arrow Up / Down:** Scrolls through items when the channel overlay is open; steps through channels directly when closed.
+  - **OK / Enter:** Toggles the overlay open, tunes to the highlighted channel when open, or tunes directly.
+  - **Back Button:** Instantly dismisses the overlay.
 - **Direct Number Key Input (`0-9`):** Type channel numbers directly on the remote to display an OSD search overlay (`CH XX`) and tune automatically in 3 seconds or immediately upon pressing OK.
-- **OK / Enter Key:** Triggers current channel info banner overlay.
+- **Channel Up / Channel Down:** Dedicated TV remote key handlers for quick channel stepping.
 - **Auto-Update Trigger:** Long-pressing the OK/Play-Pause remote button for 1.5 seconds initiates an auto-update check.
 
-### 3. ⚡ LibVLC Native Acceleration & Stability
+### 4. ⚡ LibVLC Native Acceleration & Stability
 - **MediaCodec Hardware Acceleration:** Configured with `--avcodec-hw=any` for smooth 60fps decoding.
 - **Deinterlacing:** Hardware-assisted deinterlacing (`--deinterlace=1`, `--deinterlace-mode=blend`) eliminates interlace artifacts on SD 480i/576i and HD 1080i broadcast channels.
 - **Multicast Wifi Lock:** Automatically acquires Android `WifiManager.MulticastLock` to ensure uninterrupted UDP multicast packet reception on TV local networks.
 - **Dynamic Jitter Buffering:** Network & UDP caching configured to 800ms to eliminate stuttering during packet jitter.
 
-### 4. 🔄 Automatic App Updater Engine
+### 5. 🔄 Automatic App Updater Engine
 - Checks version status against the GitHub release configuration (`version.json`).
 - Displays on-screen update banners and initiates direct APK downloads and installations.
 
@@ -100,4 +108,4 @@ To compile the production signed APK for deployment:
 
 - **Developer:** Paul David Caburnay
 - **Project:** CEBU CABLE IPTV
-- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.37`
+- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.38`
