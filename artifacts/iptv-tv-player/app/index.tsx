@@ -9,7 +9,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import PlayerSurface from '@/components/PlayerSurface';
@@ -22,9 +21,9 @@ import { StatusBar } from 'expo-status-bar';
 const STORAGE_KEY = 'iptv:last-channel';
 const REMOTE_KEY_EVENT = 'AndroidTVRemoteKey';
 const theme = colors.dark;
-const CHANNELS_PER_PAGE = 30;
-const COLUMNS = 6;
-const ROWS = 5;
+const CHANNELS_PER_PAGE = 9;
+const COLUMNS = 3;
+const ROWS = 3;
 
 export type HealthStatus =
   | 'ACTIVE'
@@ -77,7 +76,7 @@ export default function HomeScreen() {
   const { updateStatus, triggerAppUpdate } = useAppUpdate();
 
   const [currentPage, setCurrentPage] = useState(0);
-  const [focusedCellIndex, setFocusedCellIndex] = useState(0); // 0..29 in page
+  const [focusedCellIndex, setFocusedCellIndex] = useState(0); // 0..8 in page
   const [channelHealth, setChannelHealth] = useState<Record<string, HealthRecord>>({});
   const [fullScreenChannel, setFullScreenChannel] = useState<Channel | null>(null);
   const [numberInput, setNumberInput] = useState('');
@@ -91,7 +90,7 @@ export default function HomeScreen() {
 
   const totalPages = Math.ceil(channels.length / CHANNELS_PER_PAGE);
 
-  // Channels on current page (up to 30 channels)
+  // Channels on current page (9 channels per page)
   const pageChannels = useMemo(() => {
     const start = currentPage * CHANNELS_PER_PAGE;
     return channels.slice(start, start + CHANNELS_PER_PAGE);
@@ -278,7 +277,7 @@ export default function HomeScreen() {
       return;
     }
 
-    // Real-Time Health Monitor Grid Navigation
+    // Real-Time Health Monitor Grid Navigation (3 Columns x 3 Rows)
     if (keyCode === 19) moveGridFocus(0, -1); // Up
     if (keyCode === 20) moveGridFocus(0, 1);  // Down
     if (keyCode === 21) moveGridFocus(-1, 0); // Left
@@ -448,7 +447,7 @@ export default function HomeScreen() {
           />
         </View>
       ) : (
-        /* Real-Time IPTV Multicast Channel Health Monitor Dashboard */
+        /* Real-Time IPTV Multicast Channel Health Monitor Dashboard (3 Columns x 3 Rows) */
         <View style={styles.monitorContainer}>
           {/* Dashboard Header Bar */}
           <View style={styles.monitorHeader}>
@@ -478,7 +477,7 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {/* 30-Channel Health Monitoring Grid (6 Columns x 5 Rows) */}
+          {/* 9-Channel Health Monitoring Grid (3 Columns x 3 Rows) */}
           <View style={styles.gridContainer}>
             {pageChannels.map((item, index) => {
               const isFocused = index === focusedCellIndex;
@@ -517,7 +516,7 @@ export default function HomeScreen() {
                     status !== 'ACTIVE' && status !== 'TUNING' && { borderColor: badgeColor },
                   ]}
                 >
-                  {/* Invisible Headless Stream Prober */}
+                  {/* Headless Stream Prober */}
                   <View style={styles.hiddenProber}>
                     <PlayerSurface
                       streamUrl={item.url}
@@ -528,10 +527,10 @@ export default function HomeScreen() {
                     />
                   </View>
 
-                  {/* Real-Time Health Cell Display */}
+                  {/* 3x3 Grid Cell Display */}
                   <View style={styles.cellHeader}>
                     <Text style={[styles.cellNum, isFocused && styles.textCyan]}>
-                      {String(item.number).padStart(2, '0')}
+                      CH {String(item.number).padStart(2, '0')}
                     </Text>
                     <Text numberOfLines={1} style={styles.cellName}>
                       {item.name}
@@ -678,41 +677,41 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 5,
+    gap: 8,
     marginVertical: 4,
   },
   gridCell: {
-    width: '16.2%',
-    height: '19.2%',
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    width: '32.4%',
+    height: '31.8%',
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
     backgroundColor: '#0F172A',
     overflow: 'hidden',
-    padding: 6,
+    padding: 10,
     justifyContent: 'space-between',
   },
   gridCellFocused: {
     borderColor: '#38BDF8',
-    borderWidth: 2.5,
+    borderWidth: 3,
     backgroundColor: '#1E293B',
     shadowColor: '#38BDF8',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 8,
-    elevation: 8,
+    shadowOpacity: 0.85,
+    shadowRadius: 10,
+    elevation: 10,
   },
   cellHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 2,
+    marginBottom: 4,
   },
   cellNum: {
     color: '#94A3B8',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
-    marginRight: 4,
+    marginRight: 6,
   },
   textCyan: {
     color: '#38BDF8',
@@ -720,7 +719,7 @@ const styles = StyleSheet.create({
   cellName: {
     flex: 1,
     color: '#F8FAFC',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
   },
   cellBody: {
@@ -730,25 +729,25 @@ const styles = StyleSheet.create({
   },
   cellIpText: {
     color: '#64748B',
-    fontSize: 8,
+    fontSize: 11,
     fontWeight: '700',
-    marginBottom: 3,
+    marginBottom: 6,
   },
   statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginBottom: 6,
   },
   statusBadgeText: {
     color: '#FFFFFF',
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   statusDetailText: {
     color: '#94A3B8',
-    fontSize: 8,
+    fontSize: 11,
     fontWeight: '600',
     textAlign: 'center',
   },
