@@ -9,8 +9,8 @@ export type UpdateInfo = {
 };
 
 const GITHUB_VERSION_URL = 'https://raw.githubusercontent.com/misamiscable8990/cebucable_iptv/main/version.json';
-export const CURRENT_VERSION = '1.0.38';
-export const CURRENT_VERSION_CODE = 39;
+export const CURRENT_VERSION = '1.0.39';
+export const CURRENT_VERSION_CODE = 40;
 
 export function useAppUpdate() {
   const [updateAvailable, setUpdateAvailable] = useState(false);

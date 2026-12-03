@@ -1,38 +1,38 @@
-# CEBU CABLE IPTV — TV Player
+# CEBU CABLE IPTV — TV Player & CCTV Channel Monitor
 
-An ultra-responsive, high-performance Android TV IPTV Application engineered for live multicast TV streaming, native hardware decoding via LibVLC, and seamless 10-foot remote control navigation.
+An ultra-responsive, high-performance Android TV IPTV Application & CCTV Multi-Channel Monitor engineered for live multicast TV streaming, real-time channel health monitoring, native hardware decoding via LibVLC, and seamless 10-foot remote control navigation.
 
 ---
 
 ## 📺 Overview
 
-**CEBU CABLE IPTV** is a native-performance IPTV TV Player designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it provides instant UDP/RTP multicast video streaming in **True Full-Screen Playback Mode**, automatic aspect ratio zoom fitting, a **70% Translucent Left-Side Channel List Overlay** toggled with the remote **OK button**, and direct D-Pad navigation.
+**CEBU CABLE IPTV** is a native-performance IPTV TV Player & Multi-Stream Monitor designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it features a **CCTV-Style 30-Channel Live Monitor Grid** playing 30 live channels simultaneously with real-time stream health and freeze/no-video detection, alongside full-screen inspect playback.
 
 ---
 
 ## ✨ Key Features
 
-### 1. 🎥 True Full-Screen Playback Mode & Fit-Zoom Adjust
-- **Edge-to-Edge Video View:** Video playback fills 100% of the display with zero borders, paddings, or margins.
-- **Aspect Ratio Fit & Zoom Adjust:** Video automatically fits and zoom-adjusts to fill the entire TV screen edge-to-edge without horizontal black bars across both HD (16:9) and SD (4:3) streams.
-- **OSD Channel Banner:** Displays a sleek top-left channel info banner (`CH XX` + Channel Name) for 3.5s on channel change.
+### 1. 📹 CCTV 30-Channel Simultaneous Live Monitor Grid
+- **30 Live Streams Per Page:** Displays 30 live video channels simultaneously in a 6 columns x 5 rows CCTV monitoring matrix.
+- **Page Pagination (30 CH/Page):** Easily paginates across all 90+ channels (Page 1: CH 01–30, Page 2: CH 31–60, Page 3: CH 61–90).
+- **Real-Time Stream Health & Freeze Detection:**
+  - 🟢 `LIVE` (Green indicator: stream is playing normally).
+  - 🔴 `NO VIDEO / FREEZE` (Red alert badge & cell overlay when a stream freezes or drops).
+  - Header Statistics Counter: Displays live counts e.g. `28 LIVE · 2 NO VIDEO/FREEZE`.
 
-### 2. 📋 Translucent Left-Side Channel List Overlay (70% Opacity)
-- **OK Button Toggle:** Pressing the **OK / Enter** button on the TV remote toggles the left-side channel menu on and off directly over the playing video.
-- **70% Opacity Overlay:** Translucent dark backdrop (`rgba(10, 15, 30, 0.70)`) lets the live stream remain visible behind the channel menu.
-- **Channel Row Styling:** Displays row number, TV logo badge, channel name, and live active dot. The selected row features a prominent rounded white border highlight matching Android TV design guidelines.
+### 2. 🎥 Full-Screen Inspection Mode
+- **Instant Full Screen:** Pressing **OK / Enter** on any focused CCTV grid cell expands that stream to 100% true full screen.
+- **Aspect Ratio Fit & Zoom Adjust:** Video automatically fits and zoom-adjusts to fill the entire TV screen edge-to-edge without horizontal black bars across both HD (16:9) and SD (4:3) streams.
+- **Back Key Return:** Pressing **Back** on the remote instantly returns to the CCTV 30-channel monitor matrix.
 
 ### 3. 🎮 Android TV Remote Control Integration
-- **D-Pad Arrow Navigation:**
-  - **Arrow Up / Down:** Scrolls through items when the channel overlay is open; steps through channels directly when closed.
-  - **OK / Enter:** Toggles the overlay open, tunes to the highlighted channel when open, or tunes directly.
-  - **Back Button:** Instantly dismisses the overlay.
-- **Direct Number Key Input (`0-9`):** Type channel numbers directly on the remote to display an OSD search overlay (`CH XX`) and tune automatically in 3 seconds or immediately upon pressing OK.
-- **Channel Up / Channel Down:** Dedicated TV remote key handlers for quick channel stepping.
+- **D-Pad Grid Navigation:** Arrow keys (Up, Down, Left, Right) navigate across the 30-cell grid with focus outlines (`#38BDF8`).
+- **Channel Up / Channel Down & Page Keys:** Instantly switches pages in the monitor view or steps channels in full-screen mode.
+- **Direct Number Key Input (`0-9`):** Type channel numbers directly on the remote to display an OSD search overlay (`CH XX`) and jump directly to that channel.
 - **Auto-Update Trigger:** Long-pressing the OK/Play-Pause remote button for 1.5 seconds initiates an auto-update check.
 
 ### 4. ⚡ LibVLC Native Acceleration & Stability
-- **MediaCodec Hardware Acceleration:** Configured with `--avcodec-hw=any` for smooth 60fps decoding.
+- **MediaCodec Hardware Acceleration:** Configured with `--avcodec-hw=any` for smooth decoding across multiple streams.
 - **Deinterlacing:** Hardware-assisted deinterlacing (`--deinterlace=1`, `--deinterlace-mode=blend`) eliminates interlace artifacts on SD 480i/576i and HD 1080i broadcast channels.
 - **Multicast Wifi Lock:** Automatically acquires Android `WifiManager.MulticastLock` to ensure uninterrupted UDP multicast packet reception on TV local networks.
 - **Dynamic Jitter Buffering:** Network & UDP caching configured to 800ms to eliminate stuttering during packet jitter.
@@ -66,13 +66,13 @@ Android-TV-IPTV-Player/
 │   └── iptv-tv-player/
 │       ├── app/
 │       │   ├── _layout.tsx                 # Root layout & providers
-│       │   └── index.tsx                   # Main True Full-Screen TV UI & remote event handler
+│       │   └── index.tsx                   # Main CCTV 30-Channel Monitor & Full-Screen UI
 │       ├── components/
 │       │   └── PlayerSurface.tsx           # React Native wrapper for native player
 │       ├── hooks/
 │       │   └── useAppUpdate.ts             # Auto-update checker & downloader hook
 │       ├── data/
-│       │   └── channels.ts                 # 76-channel IPTV M3U/UDP stream definitions
+│       │   └── channels.ts                 # 76+ channel IPTV M3U/UDP stream definitions
 │       ├── modules/
 │       │   └── iptv-player/
 │       │       └── android/src/main/java/  # Native Kotlin IptvPlayerView (LibVLC integration)
@@ -108,4 +108,4 @@ To compile the production signed APK for deployment:
 
 - **Developer:** Paul David Caburnay
 - **Project:** CEBU CABLE IPTV
-- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.38`
+- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.39`

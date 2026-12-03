@@ -5,7 +5,6 @@ import {
   AppState,
   BackHandler,
   DeviceEventEmitter,
-  FlatList,
   Platform,
   Pressable,
   StyleSheet,
@@ -23,6 +22,11 @@ import { StatusBar } from 'expo-status-bar';
 const STORAGE_KEY = 'iptv:last-channel';
 const REMOTE_KEY_EVENT = 'AndroidTVRemoteKey';
 const theme = colors.dark;
+const CHANNELS_PER_PAGE = 30;
+const COLUMNS = 6;
+const ROWS = 5;
+
+type ChannelHealth = 'active' | 'freeze' | 'error';
 
 function digitForRemoteKey(eventData: any): string | null {
   if (typeof eventData === 'object' && eventData !== null) {
@@ -59,25 +63,42 @@ function webKeyCode(key: string): number | null {
 export default function HomeScreen() {
   useKeepAwake();
   const { updateStatus, triggerAppUpdate } = useAppUpdate();
-  const { width } = useWindowDimensions();
-  const [currentId, setCurrentId] = useState<string | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [overlayOpen, setOverlayOpen] = useState(false);
+  const { width, height } = useWindowDimensions();
+
+  const [currentPage, setCurrentPage] = useState(0);
+  const [focusedCellIndex, setFocusedCellIndex] = useState(0); // 0..29 in page
+  const [channelHealth, setChannelHealth] = useState<Record<string, ChannelHealth>>({});
+  const [fullScreenChannel, setFullScreenChannel] = useState<Channel | null>(null);
   const [numberInput, setNumberInput] = useState('');
   const [invalidNumber, setInvalidNumber] = useState(false);
-  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [currentChannelOSD, setCurrentChannelOSD] = useState<Channel | null>(null);
 
-  const listRef = useRef<FlatList<Channel> | null>(null);
   const numberInputRef = useRef('');
   const numberTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const osdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const currentChannel = useMemo(
-    () => channels.find((channel) => channel.id === currentId) ?? channels[0],
-    [currentId],
-  );
+  const totalPages = Math.ceil(channels.length / CHANNELS_PER_PAGE);
+
+  // Channels on current page (up to 30 channels)
+  const pageChannels = useMemo(() => {
+    const start = currentPage * CHANNELS_PER_PAGE;
+    return channels.slice(start, start + CHANNELS_PER_PAGE);
+  }, [currentPage]);
+
+  const activeChannelCount = useMemo(() => {
+    let count = 0;
+    pageChannels.forEach((c) => {
+      if (channelHealth[c.id] !== 'error' && channelHealth[c.id] !== 'freeze') {
+        count++;
+      }
+    });
+    return count;
+  }, [channelHealth, pageChannels]);
+
+  const errorChannelCount = useMemo(() => {
+    return pageChannels.length - activeChannelCount;
+  }, [activeChannelCount, pageChannels.length]);
 
   const showChannelOSD = useCallback((channel: Channel) => {
     setCurrentChannelOSD(channel);
@@ -88,49 +109,30 @@ export default function HomeScreen() {
     }, 3500);
   }, []);
 
+  const markChannelError = useCallback((channelId: string, _msg?: string) => {
+    setChannelHealth((prev) => ({ ...prev, [channelId]: 'error' }));
+  }, []);
+
+  const markChannelActive = useCallback((channelId: string) => {
+    setChannelHealth((prev) => ({ ...prev, [channelId]: 'active' }));
+  }, []);
+
   const commitChannel = useCallback((channel: Channel) => {
-    setCurrentId(channel.id);
-    setSelectedIndex(channel.number - 1);
-    setPlaybackError(null);
-    setInvalidNumber(false);
+    const page = Math.floor((channel.number - 1) / CHANNELS_PER_PAGE);
+    const cellIdx = (channel.number - 1) % CHANNELS_PER_PAGE;
+    setCurrentPage(page);
+    setFocusedCellIndex(cellIdx);
+    setFullScreenChannel(channel);
+    showChannelOSD(channel);
     numberInputRef.current = '';
     setNumberInput('');
+    setInvalidNumber(false);
     if (numberTimerRef.current) {
       clearTimeout(numberTimerRef.current);
       numberTimerRef.current = null;
     }
-    showChannelOSD(channel);
     void AsyncStorage.setItem(STORAGE_KEY, channel.id).catch(() => {});
   }, [showChannelOSD]);
-
-  const scrollToChannelIndex = useCallback((index: number) => {
-    requestAnimationFrame(() => {
-      try {
-        listRef.current?.scrollToIndex({
-          index,
-          animated: true,
-          viewPosition: 0.4,
-        });
-      } catch {
-        listRef.current?.scrollToOffset({
-          offset: index * 58,
-          animated: true,
-        });
-      }
-    });
-  }, []);
-
-  const toggleOverlay = useCallback(() => {
-    setOverlayOpen((prev) => {
-      const nextState = !prev;
-      if (nextState && currentChannel) {
-        const idx = currentChannel.number - 1;
-        setSelectedIndex(idx);
-        scrollToChannelIndex(idx);
-      }
-      return nextState;
-    });
-  }, [currentChannel, scrollToChannelIndex]);
 
   useEffect(() => {
     let active = true;
@@ -144,9 +146,10 @@ export default function HomeScreen() {
         const savedChannel = channels.find((channel) => channel.id === savedId);
         const initialChannel = savedChannel ?? channels[0];
         if (initialChannel) {
-          setCurrentId(initialChannel.id);
-          setSelectedIndex(initialChannel.number - 1);
-          showChannelOSD(initialChannel);
+          const page = Math.floor((initialChannel.number - 1) / CHANNELS_PER_PAGE);
+          const cellIdx = (initialChannel.number - 1) % CHANNELS_PER_PAGE;
+          setCurrentPage(page);
+          setFocusedCellIndex(cellIdx);
         }
       }
     };
@@ -155,28 +158,41 @@ export default function HomeScreen() {
     return () => {
       active = false;
     };
-  }, [showChannelOSD]);
+  }, []);
 
-  const changeChannelByStep = useCallback((step: number) => {
-    const currentIndex = (currentChannel?.number ?? 1) - 1;
-    let nextIndex = currentIndex + step;
-    if (nextIndex < 0) nextIndex = channels.length - 1;
-    if (nextIndex >= channels.length) nextIndex = 0;
-    const nextChan = channels[nextIndex];
-    if (nextChan) {
-      commitChannel(nextChan);
-      setSelectedIndex(nextIndex);
-      if (overlayOpen) scrollToChannelIndex(nextIndex);
-    }
-  }, [commitChannel, currentChannel?.number, overlayOpen, scrollToChannelIndex]);
-
-  const moveSelection = useCallback((step: number) => {
-    setSelectedIndex((prev) => {
-      const nextIndex = Math.max(0, Math.min(channels.length - 1, prev + step));
-      scrollToChannelIndex(nextIndex);
-      return nextIndex;
+  const changePageByStep = useCallback((step: number) => {
+    setCurrentPage((prev) => {
+      let nextPage = prev + step;
+      if (nextPage < 0) nextPage = totalPages - 1;
+      if (nextPage >= totalPages) nextPage = 0;
+      return nextPage;
     });
-  }, [scrollToChannelIndex]);
+    setFocusedCellIndex(0);
+  }, [totalPages]);
+
+  const moveGridFocus = useCallback((deltaCol: number, deltaRow: number) => {
+    setFocusedCellIndex((prev) => {
+      const col = prev % COLUMNS;
+      const row = Math.floor(prev / COLUMNS);
+
+      let nextCol = col + deltaCol;
+      let nextRow = row + deltaRow;
+
+      if (nextCol < 0) {
+        changePageByStep(-1);
+        return COLUMNS - 1 + row * COLUMNS;
+      }
+      if (nextCol >= COLUMNS) {
+        changePageByStep(1);
+        return row * COLUMNS;
+      }
+      if (nextRow < 0) nextRow = ROWS - 1;
+      if (nextRow >= ROWS) nextRow = 0;
+
+      const nextIndex = nextRow * COLUMNS + nextCol;
+      return Math.min(pageChannels.length - 1, nextIndex);
+    });
+  }, [changePageByStep, pageChannels.length]);
 
   const appendChannelDigit = useCallback((digit: string) => {
     const nextInput = `${numberInputRef.current}${digit}`;
@@ -231,33 +247,38 @@ export default function HomeScreen() {
       return;
     }
 
-    // Arrow Down (20) / Arrow Up (19)
-    if (keyCode === 20) {
-      if (overlayOpen) {
-        moveSelection(1);
-      } else {
-        changeChannelByStep(1);
+    // Single Full-Screen Inspect Mode navigation
+    if (fullScreenChannel) {
+      if (keyCode === 20 || keyCode === 167) {
+        const nextNum = fullScreenChannel.number >= channels.length ? 1 : fullScreenChannel.number + 1;
+        const nextChan = channels.find((c) => c.number === nextNum);
+        if (nextChan) commitChannel(nextChan);
+        return;
+      }
+      if (keyCode === 19 || keyCode === 166) {
+        const prevNum = fullScreenChannel.number <= 1 ? channels.length : fullScreenChannel.number - 1;
+        const prevChan = channels.find((c) => c.number === prevNum);
+        if (prevChan) commitChannel(prevChan);
+        return;
+      }
+      if (keyCode === 23 || keyCode === 66 || keyCode === 160) {
+        showChannelOSD(fullScreenChannel);
+        return;
       }
       return;
     }
 
-    if (keyCode === 19) {
-      if (overlayOpen) {
-        moveSelection(-1);
-      } else {
-        changeChannelByStep(-1);
-      }
-      return;
-    }
+    // CCTV 30-Channel Grid Navigation
+    if (keyCode === 19) moveGridFocus(0, -1); // Up
+    if (keyCode === 20) moveGridFocus(0, 1);  // Down
+    if (keyCode === 21) moveGridFocus(-1, 0); // Left
+    if (keyCode === 22) moveGridFocus(1, 0);  // Right
 
-    // Channel Up (166) / Channel Down (167)
-    if (keyCode === 166 || keyCode === 167) {
-      const step = keyCode === 167 ? 1 : -1;
-      changeChannelByStep(step);
-      return;
-    }
+    // Page Up (166) / Page Down (167)
+    if (keyCode === 166) changePageByStep(-1);
+    if (keyCode === 167) changePageByStep(1);
 
-    // OK / Enter / Center button (23, 66, 160)
+    // OK / Enter button on grid cell
     if (keyCode === 23 || keyCode === 66 || keyCode === 160) {
       if (numberInputRef.current) {
         if (numberTimerRef.current) {
@@ -279,25 +300,21 @@ export default function HomeScreen() {
         return;
       }
 
-      if (overlayOpen) {
-        const channel = channels[selectedIndex];
-        if (channel) {
-          commitChannel(channel);
-          setOverlayOpen(false);
-        }
-      } else {
-        toggleOverlay();
+      const selectedChannel = pageChannels[focusedCellIndex];
+      if (selectedChannel) {
+        setFullScreenChannel(selectedChannel);
+        showChannelOSD(selectedChannel);
       }
-      return;
     }
   }, [
     appendChannelDigit,
-    changeChannelByStep,
+    changePageByStep,
     commitChannel,
-    moveSelection,
-    overlayOpen,
-    selectedIndex,
-    toggleOverlay,
+    focusedCellIndex,
+    fullScreenChannel,
+    moveGridFocus,
+    pageChannels,
+    showChannelOSD,
     triggerAppUpdate,
   ]);
 
@@ -333,16 +350,18 @@ export default function HomeScreen() {
   }, [handleRemoteKey]);
 
   useEffect(() => {
-    if (!overlayOpen) return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
-        setOverlayOpen(false);
-        return true;
+        if (fullScreenChannel) {
+          setFullScreenChannel(null);
+          return true;
+        }
+        return false;
       },
     );
     return () => subscription.remove();
-  }, [overlayOpen]);
+  }, [fullScreenChannel]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
@@ -365,46 +384,11 @@ export default function HomeScreen() {
     if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
   }, []);
 
-  const renderOverlayChannel = useCallback(
-    ({ item, index }: { item: Channel; index: number }) => {
-      const isPlaying = item.id === currentChannel?.id;
-      const isSelected = index === selectedIndex;
-
-      return (
-        <Pressable
-          accessibilityRole="button"
-          focusable
-          onFocus={() => setSelectedIndex(index)}
-          onPress={() => {
-            commitChannel(item);
-            setOverlayOpen(false);
-          }}
-          style={[
-            styles.overlayRow,
-            isSelected && styles.overlayRowSelected,
-          ]}
-          testID={`channel-overlay-${item.number}`}
-        >
-          <Text style={[styles.overlayNum, isSelected && styles.selectedText]}>
-            {item.number}
-          </Text>
-          <View style={[styles.channelLogoBadge, isSelected && styles.logoBadgeSelected]}>
-            <Feather name="tv" size={15} color={isSelected ? theme.primary : '#FFFFFF'} />
-          </View>
-          <Text
-            numberOfLines={1}
-            style={[styles.overlayName, isSelected && styles.selectedText]}
-          >
-            {item.name}
-          </Text>
-          {isPlaying ? <View style={styles.playingLiveDot} /> : null}
-        </Pressable>
-      );
-    },
-    [commitChannel, currentChannel?.id, selectedIndex],
+  const pageStartChannelNum = currentPage * CHANNELS_PER_PAGE + 1;
+  const pageEndChannelNum = Math.min(
+    channels.length,
+    (currentPage + 1) * CHANNELS_PER_PAGE,
   );
-
-  const overlayWidth = Math.min(width * 0.42, 420);
 
   return (
     <View style={styles.fullscreenScreen}>
@@ -423,7 +407,7 @@ export default function HomeScreen() {
       ) : null}
 
       {/* Top-Level Channel Info OSD Banner */}
-      {currentChannelOSD && !numberInput && !invalidNumber && !overlayOpen ? (
+      {currentChannelOSD && !numberInput && !invalidNumber ? (
         <View pointerEvents="none" style={styles.channelOSDBanner}>
           <View style={styles.liveDot} />
           <Text style={styles.channelOSDNum}>
@@ -443,59 +427,117 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* True Full-Screen Player View (always playing underneath) */}
-      <View style={styles.fullscreenPlayerFrame}>
-        {currentChannel ? (
+      {/* Single Channel Full-Screen Inspect View */}
+      {fullScreenChannel ? (
+        <View style={styles.fullscreenPlayerFrame}>
           <PlayerSurface
-            streamUrl={currentChannel.url}
-            remoteEnabled={!overlayOpen}
-            onError={setPlaybackError}
+            streamUrl={fullScreenChannel.url}
+            remoteEnabled={true}
+            onError={(msg) => markChannelError(fullScreenChannel.id, msg)}
           />
-        ) : null}
-        {playbackError ? (
-          <View style={styles.errorOverlay}>
-            <Feather name="wifi-off" size={23} color={theme.destructive} />
-            <Text style={styles.errorTitle}>Stream unavailable</Text>
-            <Text style={styles.errorCopy}>{playbackError}</Text>
-          </View>
-        ) : null}
-      </View>
+        </View>
+      ) : (
+        /* CCTV 30-Channel Live Monitor Grid */
+        <View style={styles.monitorContainer}>
+          {/* CCTV Monitor Top Header Bar */}
+          <View style={styles.monitorHeader}>
+            <View style={styles.brandContainer}>
+              <View style={styles.cctvIconBadge}>
+                <Feather name="grid" size={16} color="#FFFFFF" />
+              </View>
+              <Text style={styles.monitorTitle}>CEBU CABLE IPTV — CCTV MONITOR</Text>
+            </View>
 
-      {/* Left-Side Translucent Channel List Overlay (70% opacity) */}
-      {overlayOpen ? (
-        <View style={[styles.leftOverlayContainer, { width: overlayWidth }]}>
-          <View style={styles.overlayHeader}>
-            <Text style={styles.overlayBrandText}>CEBU CABLE IPTV</Text>
-            <Text style={styles.overlayCategoryText}>
-              All Channels ({channels.length})
-            </Text>
+            <View style={styles.monitorMeta}>
+              <View style={styles.pageBadge}>
+                <Text style={styles.pageBadgeText}>
+                  PAGE {currentPage + 1} / {totalPages} (CH {pageStartChannelNum} - CH {pageEndChannelNum})
+                </Text>
+              </View>
+              <View style={styles.healthStatsBadge}>
+                <View style={styles.greenDot} />
+                <Text style={styles.healthText}>{activeChannelCount} LIVE</Text>
+                {errorChannelCount > 0 ? (
+                  <>
+                    <View style={styles.redDot} />
+                    <Text style={styles.errorHealthText}>{errorChannelCount} NO VIDEO/FREEZE</Text>
+                  </>
+                ) : null}
+              </View>
+            </View>
           </View>
-          <FlatList
-            ref={listRef}
-            data={channels}
-            keyExtractor={(item) => item.id}
-            renderItem={renderOverlayChannel}
-            initialNumToRender={14}
-            windowSize={10}
-            maxToRenderPerBatch={14}
-            getItemLayout={(_, index) => ({
-              length: 58,
-              offset: 58 * index,
-              index,
+
+          {/* 30-Channel Grid View (6 Columns x 5 Rows) */}
+          <View style={styles.gridContainer}>
+            {pageChannels.map((item, index) => {
+              const isFocused = index === focusedCellIndex;
+              const hasError = channelHealth[item.id] === 'error';
+
+              return (
+                <Pressable
+                  key={item.id}
+                  focusable
+                  onFocus={() => setFocusedCellIndex(index)}
+                  onPress={() => {
+                    setFullScreenChannel(item);
+                    showChannelOSD(item);
+                  }}
+                  style={[
+                    styles.gridCell,
+                    isFocused && styles.gridCellFocused,
+                    hasError && styles.gridCellError,
+                  ]}
+                >
+                  {/* Cell Top Status Header */}
+                  <View style={styles.cellHeader}>
+                    <Text style={[styles.cellNum, isFocused && styles.textCyan]}>
+                      {String(item.number).padStart(2, '0')}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.cellName}>
+                      {item.name}
+                    </Text>
+                    {hasError ? (
+                      <View style={styles.errorBadge}>
+                        <Text style={styles.errorBadgeText}>NO VIDEO</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.liveBadge}>
+                        <View style={styles.liveBadgeDot} />
+                        <Text style={styles.liveBadgeText}>LIVE</Text>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Cell Video Stream Surface */}
+                  <View style={styles.cellPlayerContainer}>
+                    <PlayerSurface
+                      streamUrl={item.url}
+                      remoteEnabled={false}
+                      onError={() => markChannelError(item.id)}
+                    />
+                    {hasError ? (
+                      <View style={styles.cellErrorOverlay}>
+                        <Feather name="alert-triangle" size={18} color="#EF4444" />
+                        <Text style={styles.cellErrorText}>NO VIDEO / FREEZE</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
             })}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.overlayListContent}
-          />
-          <View style={styles.overlayFooter}>
-            <Text style={styles.footerCreditsText}>
-              Developed and maintained by Paul David Caburnay
+          </View>
+
+          {/* CCTV Monitor Footer Bar */}
+          <View style={styles.monitorFooter}>
+            <Text style={styles.footerGuideText}>
+              D-Pad Arrows: Navigate Grid · OK: Fullscreen Inspect · CH UP/DOWN: Switch Page
             </Text>
-            <Text style={styles.footerVersionText}>
-              © 2026 Made with dedication and passion v{CURRENT_VERSION}
+            <Text style={styles.footerBrandText}>
+              Developed & Maintained by Paul David Caburnay · © 2026 Made with dedication and passion v{CURRENT_VERSION}
             </Text>
           </View>
         </View>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -503,7 +545,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   fullscreenScreen: {
     flex: 1,
-    backgroundColor: theme.background,
+    backgroundColor: '#050811',
     padding: 0,
     margin: 0,
     width: '100%',
@@ -513,111 +555,212 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: theme.playerBlack,
+    backgroundColor: '#000000',
   },
-  leftOverlayContainer: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(10, 15, 30, 0.70)',
-    paddingTop: 36,
-    paddingBottom: 20,
-    paddingHorizontal: 22,
-    borderRightWidth: 1,
-    borderRightColor: 'rgba(255, 255, 255, 0.12)',
-    zIndex: 9999,
-    elevation: 999,
+  monitorContainer: {
+    flex: 1,
+    paddingTop: 10,
+    paddingBottom: 8,
+    paddingHorizontal: 12,
+    justifyContent: 'space-between',
   },
-  overlayHeader: {
-    marginBottom: 16,
-    paddingHorizontal: 4,
-  },
-  overlayBrandText: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '900',
-    letterSpacing: 1.2,
-  },
-  overlayCategoryText: {
-    color: theme.primary,
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 4,
-    letterSpacing: 0.5,
-  },
-  overlayListContent: {
-    paddingVertical: 6,
-  },
-  overlayRow: {
-    height: 52,
+  monitorHeader: {
+    height: 38,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 12,
-    marginBottom: 6,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
   },
-  overlayRowSelected: {
-    borderColor: '#FFFFFF',
-    backgroundColor: 'rgba(255, 255, 255, 0.20)',
+  brandContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  overlayNum: {
+  cctvIconBadge: {
     width: 28,
-    color: 'rgba(255, 255, 255, 0.75)',
-    fontSize: 15,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-    textAlign: 'center',
-  },
-  channelLogoBadge: {
-    width: 36,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    height: 28,
+    borderRadius: 6,
+    backgroundColor: '#0EA5E9',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoBadgeSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.90)',
-  },
-  overlayName: {
-    flex: 1,
+  monitorTitle: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  selectedText: {
-    color: '#FFFFFF',
     fontWeight: '900',
+    letterSpacing: 1,
   },
-  playingLiveDot: {
-    width: 8,
-    height: 8,
+  monitorMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  pageBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  pageBadgeText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  healthStatsBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(10, 15, 30, 0.85)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
+  },
+  greenDot: {
+    width: 7,
+    height: 7,
     borderRadius: 4,
-    backgroundColor: theme.primary,
+    backgroundColor: '#10B981',
+  },
+  redDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#EF4444',
+    marginLeft: 6,
+  },
+  healthText: {
+    color: '#10B981',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  errorHealthText: {
+    color: '#EF4444',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  gridContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginVertical: 4,
+  },
+  gridCell: {
+    width: '16.2%',
+    height: '19.2%',
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: '#0F172A',
+    overflow: 'hidden',
+  },
+  gridCellFocused: {
+    borderColor: '#38BDF8',
+    borderWidth: 2.5,
+    backgroundColor: '#1E293B',
+    shadowColor: '#38BDF8',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  gridCellError: {
+    borderColor: '#EF4444',
+  },
+  cellHeader: {
+    height: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  cellNum: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
     marginRight: 4,
   },
-  overlayFooter: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.12)',
-    paddingTop: 12,
-    marginTop: 10,
-    paddingHorizontal: 4,
+  textCyan: {
+    color: '#38BDF8',
   },
-  footerCreditsText: {
-    color: 'rgba(255, 255, 255, 0.65)',
+  cellName: {
+    flex: 1,
+    color: '#F8FAFC',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  liveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  liveBadgeDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#10B981',
+  },
+  liveBadgeText: {
+    color: '#10B981',
+    fontSize: 8,
+    fontWeight: '800',
+  },
+  errorBadge: {
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  errorBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 7,
+    fontWeight: '900',
+  },
+  cellPlayerContainer: {
+    flex: 1,
+    position: 'relative',
+    backgroundColor: '#000000',
+  },
+  cellErrorOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    padding: 2,
+  },
+  cellErrorText: {
+    color: '#EF4444',
+    fontSize: 9,
+    fontWeight: '800',
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  monitorFooter: {
+    height: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.10)',
+    paddingTop: 4,
+  },
+  footerGuideText: {
+    color: '#94A3B8',
     fontSize: 10,
     fontWeight: '600',
   },
-  footerVersionText: {
-    color: theme.primary,
-    fontSize: 11,
+  footerBrandText: {
+    color: '#38BDF8',
+    fontSize: 10,
     fontWeight: '800',
-    marginTop: 2,
   },
   numberEntryOverlay: {
     position: 'absolute',
@@ -626,11 +769,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 18,
     borderWidth: 2.5,
-    borderColor: theme.primary,
+    borderColor: '#38BDF8',
     backgroundColor: 'rgba(10, 15, 30, 0.95)',
     paddingHorizontal: 32,
     paddingVertical: 18,
-    shadowColor: theme.primary,
+    shadowColor: '#38BDF8',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.6,
     shadowRadius: 16,
@@ -638,7 +781,7 @@ const styles = StyleSheet.create({
     elevation: 999,
   },
   numberEntryValue: {
-    color: theme.primary,
+    color: '#38BDF8',
     fontSize: 48,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
@@ -660,11 +803,11 @@ const styles = StyleSheet.create({
     gap: 14,
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: theme.primary,
+    borderColor: '#38BDF8',
     backgroundColor: 'rgba(10, 15, 30, 0.95)',
     paddingHorizontal: 24,
     paddingVertical: 14,
-    shadowColor: theme.primary,
+    shadowColor: '#38BDF8',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.5,
     shadowRadius: 12,
@@ -672,7 +815,7 @@ const styles = StyleSheet.create({
     elevation: 998,
   },
   channelOSDNum: {
-    color: theme.primary,
+    color: '#38BDF8',
     fontSize: 28,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
@@ -688,7 +831,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: theme.primary,
+    backgroundColor: '#38BDF8',
   },
   updateStatusOverlay: {
     position: 'absolute',
@@ -697,7 +840,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: theme.primary,
+    backgroundColor: '#38BDF8',
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderRadius: 12,
@@ -705,29 +848,8 @@ const styles = StyleSheet.create({
     elevation: 999,
   },
   updateStatusText: {
-    color: theme.primaryForeground,
+    color: '#0F172A',
     fontSize: 14,
     fontWeight: '700',
-  },
-  errorOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    backgroundColor: theme.scrim,
-  },
-  errorTitle: {
-    color: theme.foreground,
-    fontSize: 16,
-    fontWeight: '700',
-    marginTop: 10,
-  },
-  errorCopy: {
-    color: theme.mutedForeground,
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: 'center',
-    marginTop: 6,
-    maxWidth: 350,
   },
 });
