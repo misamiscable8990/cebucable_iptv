@@ -8,7 +8,7 @@ class IptvPlayerModule : Module() {
     Name("IptvPlayer")
 
     View(IptvPlayerView::class) {
-      Events("onStreamError")
+      Events("onStreamError", "onHealthUpdate")
 
       Prop("streamUrl") { view: IptvPlayerView, streamUrl: String? ->
         view.setStreamUrl(streamUrl)
@@ -16,6 +16,10 @@ class IptvPlayerModule : Module() {
 
       Prop("remoteEnabled") { view: IptvPlayerView, enabled: Boolean ->
         view.setRemoteEnabled(enabled)
+      }
+
+      Prop("videoDisabled") { view: IptvPlayerView, disabled: Boolean ->
+        view.setVideoDisabled(disabled)
       }
     }
   }

@@ -26,7 +26,19 @@ const CHANNELS_PER_PAGE = 30;
 const COLUMNS = 6;
 const ROWS = 5;
 
-type ChannelHealth = 'active' | 'freeze' | 'error';
+export type HealthStatus =
+  | 'ACTIVE'
+  | 'NO_SIGNAL'
+  | 'NO_VIDEO'
+  | 'FREEZING'
+  | 'AUDIO_ONLY'
+  | 'UNSTABLE'
+  | 'TUNING';
+
+type HealthRecord = {
+  status: HealthStatus;
+  detail: string;
+};
 
 function digitForRemoteKey(eventData: any): string | null {
   if (typeof eventData === 'object' && eventData !== null) {
@@ -63,11 +75,10 @@ function webKeyCode(key: string): number | null {
 export default function HomeScreen() {
   useKeepAwake();
   const { updateStatus, triggerAppUpdate } = useAppUpdate();
-  const { width, height } = useWindowDimensions();
 
   const [currentPage, setCurrentPage] = useState(0);
   const [focusedCellIndex, setFocusedCellIndex] = useState(0); // 0..29 in page
-  const [channelHealth, setChannelHealth] = useState<Record<string, ChannelHealth>>({});
+  const [channelHealth, setChannelHealth] = useState<Record<string, HealthRecord>>({});
   const [fullScreenChannel, setFullScreenChannel] = useState<Channel | null>(null);
   const [numberInput, setNumberInput] = useState('');
   const [invalidNumber, setInvalidNumber] = useState(false);
@@ -86,19 +97,16 @@ export default function HomeScreen() {
     return channels.slice(start, start + CHANNELS_PER_PAGE);
   }, [currentPage]);
 
-  const activeChannelCount = useMemo(() => {
-    let count = 0;
-    pageChannels.forEach((c) => {
-      if (channelHealth[c.id] !== 'error' && channelHealth[c.id] !== 'freeze') {
-        count++;
-      }
-    });
-    return count;
+  const activeCount = useMemo(() => {
+    return pageChannels.filter((c) => {
+      const st = channelHealth[c.id]?.status;
+      return st === 'ACTIVE' || !st;
+    }).length;
   }, [channelHealth, pageChannels]);
 
-  const errorChannelCount = useMemo(() => {
-    return pageChannels.length - activeChannelCount;
-  }, [activeChannelCount, pageChannels.length]);
+  const issueCount = useMemo(() => {
+    return pageChannels.length - activeCount;
+  }, [activeCount, pageChannels.length]);
 
   const showChannelOSD = useCallback((channel: Channel) => {
     setCurrentChannelOSD(channel);
@@ -109,12 +117,14 @@ export default function HomeScreen() {
     }, 3500);
   }, []);
 
-  const markChannelError = useCallback((channelId: string, _msg?: string) => {
-    setChannelHealth((prev) => ({ ...prev, [channelId]: 'error' }));
-  }, []);
-
-  const markChannelActive = useCallback((channelId: string) => {
-    setChannelHealth((prev) => ({ ...prev, [channelId]: 'active' }));
+  const handleHealthUpdate = useCallback((channelId: string, status: string, detail: string) => {
+    setChannelHealth((prev) => ({
+      ...prev,
+      [channelId]: {
+        status: (status as HealthStatus) || 'ACTIVE',
+        detail: detail || 'Stream active',
+      },
+    }));
   }, []);
 
   const commitChannel = useCallback((channel: Channel) => {
@@ -247,7 +257,7 @@ export default function HomeScreen() {
       return;
     }
 
-    // Single Full-Screen Inspect Mode navigation
+    // Full-screen inspect navigation
     if (fullScreenChannel) {
       if (keyCode === 20 || keyCode === 167) {
         const nextNum = fullScreenChannel.number >= channels.length ? 1 : fullScreenChannel.number + 1;
@@ -268,7 +278,7 @@ export default function HomeScreen() {
       return;
     }
 
-    // CCTV 30-Channel Grid Navigation
+    // Real-Time Health Monitor Grid Navigation
     if (keyCode === 19) moveGridFocus(0, -1); // Up
     if (keyCode === 20) moveGridFocus(0, 1);  // Down
     if (keyCode === 21) moveGridFocus(-1, 0); // Left
@@ -427,25 +437,26 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* Single Channel Full-Screen Inspect View */}
+      {/* Full-Screen Video Stream Inspect Mode */}
       {fullScreenChannel ? (
         <View style={styles.fullscreenPlayerFrame}>
           <PlayerSurface
             streamUrl={fullScreenChannel.url}
             remoteEnabled={true}
-            onError={(msg) => markChannelError(fullScreenChannel.id, msg)}
+            videoDisabled={false}
+            onError={() => {}}
           />
         </View>
       ) : (
-        /* CCTV 30-Channel Live Monitor Grid */
+        /* Real-Time IPTV Multicast Channel Health Monitor Dashboard */
         <View style={styles.monitorContainer}>
-          {/* CCTV Monitor Top Header Bar */}
+          {/* Dashboard Header Bar */}
           <View style={styles.monitorHeader}>
             <View style={styles.brandContainer}>
               <View style={styles.cctvIconBadge}>
-                <Feather name="grid" size={16} color="#FFFFFF" />
+                <Feather name="activity" size={16} color="#FFFFFF" />
               </View>
-              <Text style={styles.monitorTitle}>CEBU CABLE IPTV — CCTV MONITOR</Text>
+              <Text style={styles.monitorTitle}>CEBU CABLE IPTV — MULTICAST HEALTH MONITOR</Text>
             </View>
 
             <View style={styles.monitorMeta}>
@@ -456,22 +467,40 @@ export default function HomeScreen() {
               </View>
               <View style={styles.healthStatsBadge}>
                 <View style={styles.greenDot} />
-                <Text style={styles.healthText}>{activeChannelCount} LIVE</Text>
-                {errorChannelCount > 0 ? (
+                <Text style={styles.healthText}>{activeCount} ACTIVE</Text>
+                {issueCount > 0 ? (
                   <>
                     <View style={styles.redDot} />
-                    <Text style={styles.errorHealthText}>{errorChannelCount} NO VIDEO/FREEZE</Text>
+                    <Text style={styles.errorHealthText}>{issueCount} ISSUES DETECTED</Text>
                   </>
                 ) : null}
               </View>
             </View>
           </View>
 
-          {/* 30-Channel Grid View (6 Columns x 5 Rows) */}
+          {/* 30-Channel Health Monitoring Grid (6 Columns x 5 Rows) */}
           <View style={styles.gridContainer}>
             {pageChannels.map((item, index) => {
               const isFocused = index === focusedCellIndex;
-              const hasError = channelHealth[item.id] === 'error';
+              const record = channelHealth[item.id] || { status: 'ACTIVE', detail: 'Multicast packets active' };
+              const status = record.status;
+
+              const badgeColor =
+                status === 'ACTIVE'
+                  ? '#10B981'
+                  : status === 'NO_SIGNAL'
+                  ? '#EF4444'
+                  : status === 'NO_VIDEO'
+                  ? '#F97316'
+                  : status === 'FREEZING'
+                  ? '#06B6D4'
+                  : status === 'AUDIO_ONLY'
+                  ? '#EAB308'
+                  : status === 'UNSTABLE'
+                  ? '#EC4899'
+                  : '#38BDF8';
+
+              const ipAddress = item.url.replace('udp://@', '');
 
               return (
                 <Pressable
@@ -485,10 +514,21 @@ export default function HomeScreen() {
                   style={[
                     styles.gridCell,
                     isFocused && styles.gridCellFocused,
-                    hasError && styles.gridCellError,
+                    status !== 'ACTIVE' && status !== 'TUNING' && { borderColor: badgeColor },
                   ]}
                 >
-                  {/* Cell Top Status Header */}
+                  {/* Invisible Headless Stream Prober */}
+                  <View style={styles.hiddenProber}>
+                    <PlayerSurface
+                      streamUrl={item.url}
+                      remoteEnabled={false}
+                      videoDisabled={true}
+                      onError={() => handleHealthUpdate(item.id, 'NO_SIGNAL', 'No UDP multicast signal')}
+                      onHealthUpdate={(st, dt) => handleHealthUpdate(item.id, st, dt)}
+                    />
+                  </View>
+
+                  {/* Real-Time Health Cell Display */}
                   <View style={styles.cellHeader}>
                     <Text style={[styles.cellNum, isFocused && styles.textCyan]}>
                       {String(item.number).padStart(2, '0')}
@@ -496,38 +536,25 @@ export default function HomeScreen() {
                     <Text numberOfLines={1} style={styles.cellName}>
                       {item.name}
                     </Text>
-                    {hasError ? (
-                      <View style={styles.errorBadge}>
-                        <Text style={styles.errorBadgeText}>NO VIDEO</Text>
-                      </View>
-                    ) : (
-                      <View style={styles.liveBadge}>
-                        <View style={styles.liveBadgeDot} />
-                        <Text style={styles.liveBadgeText}>LIVE</Text>
-                      </View>
-                    )}
                   </View>
 
-                  {/* Cell Video Stream Surface */}
-                  <View style={styles.cellPlayerContainer}>
-                    <PlayerSurface
-                      streamUrl={item.url}
-                      remoteEnabled={false}
-                      onError={() => markChannelError(item.id)}
-                    />
-                    {hasError ? (
-                      <View style={styles.cellErrorOverlay}>
-                        <Feather name="alert-triangle" size={18} color="#EF4444" />
-                        <Text style={styles.cellErrorText}>NO VIDEO / FREEZE</Text>
-                      </View>
-                    ) : null}
+                  <View style={styles.cellBody}>
+                    <Text style={styles.cellIpText}>{ipAddress}</Text>
+
+                    <View style={[styles.statusBadge, { backgroundColor: badgeColor }]}>
+                      <Text style={styles.statusBadgeText}>{status}</Text>
+                    </View>
+
+                    <Text numberOfLines={2} style={styles.statusDetailText}>
+                      {record.detail}
+                    </Text>
                   </View>
                 </Pressable>
               );
             })}
           </View>
 
-          {/* CCTV Monitor Footer Bar */}
+          {/* Dashboard Footer Bar */}
           <View style={styles.monitorFooter}>
             <Text style={styles.footerGuideText}>
               D-Pad Arrows: Navigate Grid · OK: Fullscreen Inspect · CH UP/DOWN: Switch Page
@@ -556,6 +583,12 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     backgroundColor: '#000000',
+  },
+  hiddenProber: {
+    width: 1,
+    height: 1,
+    position: 'absolute',
+    opacity: 0.01,
   },
   monitorContainer: {
     flex: 1,
@@ -656,6 +689,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.15)',
     backgroundColor: '#0F172A',
     overflow: 'hidden',
+    padding: 6,
+    justifyContent: 'space-between',
   },
   gridCellFocused: {
     borderColor: '#38BDF8',
@@ -667,18 +702,10 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 8,
   },
-  gridCellError: {
-    borderColor: '#EF4444',
-  },
   cellHeader: {
-    height: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.10)',
+    marginBottom: 2,
   },
   cellNum: {
     color: '#94A3B8',
@@ -694,52 +721,35 @@ const styles = StyleSheet.create({
     flex: 1,
     color: '#F8FAFC',
     fontSize: 10,
-    fontWeight: '700',
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  liveBadgeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#10B981',
-  },
-  liveBadgeText: {
-    color: '#10B981',
-    fontSize: 8,
     fontWeight: '800',
   },
-  errorBadge: {
-    backgroundColor: '#EF4444',
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  errorBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 7,
-    fontWeight: '900',
-  },
-  cellPlayerContainer: {
+  cellBody: {
     flex: 1,
-    position: 'relative',
-    backgroundColor: '#000000',
-  },
-  cellErrorOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
-    padding: 2,
+    alignItems: 'center',
   },
-  cellErrorText: {
-    color: '#EF4444',
+  cellIpText: {
+    color: '#64748B',
+    fontSize: 8,
+    fontWeight: '700',
+    marginBottom: 3,
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginBottom: 4,
+  },
+  statusBadgeText: {
+    color: '#FFFFFF',
     fontSize: 9,
-    fontWeight: '800',
-    marginTop: 2,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  statusDetailText: {
+    color: '#94A3B8',
+    fontSize: 8,
+    fontWeight: '600',
     textAlign: 'center',
   },
   monitorFooter: {

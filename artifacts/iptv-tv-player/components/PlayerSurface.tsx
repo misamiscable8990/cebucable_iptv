@@ -13,8 +13,12 @@ import colors from '@/constants/colors';
 type NativePlayerProps = ViewProps & {
   streamUrl: string;
   remoteEnabled: boolean;
+  videoDisabled?: boolean;
   onStreamError?: (
     event: NativeSyntheticEvent<{ message?: string }>,
+  ) => void;
+  onHealthUpdate?: (
+    event: NativeSyntheticEvent<{ status?: string; detail?: string; url?: string }>,
   ) => void;
 };
 
@@ -32,36 +36,50 @@ if (Platform.OS === 'android') {
 type Props = {
   streamUrl: string;
   remoteEnabled: boolean;
+  videoDisabled?: boolean;
   onError: (message: string) => void;
+  onHealthUpdate?: (status: string, detail: string) => void;
 };
 
-export default function PlayerSurface({ streamUrl, remoteEnabled, onError }: Props) {
+export default function PlayerSurface({
+  streamUrl,
+  remoteEnabled,
+  videoDisabled = false,
+  onError,
+  onHealthUpdate,
+}: Props) {
   if (Platform.OS === 'android' && NativePlayer) {
     return (
       <NativePlayer
         style={StyleSheet.absoluteFill}
         streamUrl={streamUrl}
         remoteEnabled={remoteEnabled}
+        videoDisabled={videoDisabled}
         onStreamError={(event) =>
           onError(
             event.nativeEvent.message ??
               'The stream could not be received. Check the TV network.',
           )
         }
+        onHealthUpdate={(event) => {
+          if (onHealthUpdate && event.nativeEvent.status) {
+            onHealthUpdate(event.nativeEvent.status, event.nativeEvent.detail ?? '');
+          }
+        }}
       />
     );
   }
 
   const message = nativePlayerUnavailable
-    ? 'Install the Android TV build to play multicast video.'
-    : 'Multicast playback is available on the Android TV build.';
+    ? 'Install the Android TV build to monitor multicast channels.'
+    : 'Multicast monitoring is available on the Android TV build.';
 
   return (
     <View style={styles.preview}>
       <View style={styles.playMark}>
         <Text style={styles.playTriangle}>▶</Text>
       </View>
-      <Text style={styles.previewTitle}>Ready to tune in</Text>
+      <Text style={styles.previewTitle}>Ready to monitor</Text>
       <Text style={styles.previewCopy}>{message}</Text>
     </View>
   );

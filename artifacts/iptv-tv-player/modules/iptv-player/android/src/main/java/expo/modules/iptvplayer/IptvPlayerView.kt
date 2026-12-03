@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Color
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
@@ -76,9 +78,28 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
   private var activeUrl: String? = null
   private var released = false
   private var remoteEnabled = true
+  private var isVideoDisabled = false
   private var isPausedByLifecycle = false
 
+  // Health Monitoring Metrics
+  private var hasVideoTrack = false
+  private var hasAudioTrack = false
+  private var hasVout = false
+  private var lastTimeMs = -1L
+  private var lastProgressTimeMs = System.currentTimeMillis()
+  private var currentStatus = "TUNING"
+  private val handler = Handler(Looper.getMainLooper())
+  private val freezeCheckRunnable = object : Runnable {
+    override fun run() {
+      if (!released && !activeUrl.isNullOrEmpty()) {
+        evaluateHealthStatus()
+        handler.postDelayed(this, 1500)
+      }
+    }
+  }
+
   val onStreamError by EventDispatcher()
+  val onHealthUpdate by EventDispatcher()
 
   init {
     setBackgroundColor(Color.BLACK)
@@ -92,14 +113,34 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
 
     mediaPlayer.setEventListener { event ->
       when (event.type) {
-        MediaPlayer.Event.Vout,
-        MediaPlayer.Event.Playing,
-        MediaPlayer.Event.ESAdded -> {
+        MediaPlayer.Event.ESAdded,
+        MediaPlayer.Event.ESDeleted -> {
+          evaluateHealthStatus()
+        }
+        MediaPlayer.Event.Vout -> {
+          hasVout = true
+          evaluateHealthStatus()
           post { applyMuteAndAspectRatio() }
-          postDelayed({ applyMuteAndAspectRatio() }, 200)
-          postDelayed({ applyMuteAndAspectRatio() }, 500)
+        }
+        MediaPlayer.Event.Playing -> {
+          lastProgressTimeMs = System.currentTimeMillis()
+          evaluateHealthStatus()
+        }
+        MediaPlayer.Event.TimeChanged -> {
+          val nowMs = System.currentTimeMillis()
+          if (mediaPlayer.time != lastTimeMs) {
+            lastTimeMs = mediaPlayer.time
+            lastProgressTimeMs = nowMs
+          }
+          evaluateHealthStatus()
+        }
+        MediaPlayer.Event.Buffering -> {
+          if (event.buffering < 100f && currentStatus == "ACTIVE") {
+            dispatchHealthUpdate("UNSTABLE", "Jitter / Buffering (${event.buffering.toInt()}%)")
+          }
         }
         MediaPlayer.Event.EncounteredError -> {
+          dispatchHealthUpdate("NO_SIGNAL", "UDP socket error / No multicast signal")
           post {
             onStreamError(
               mapOf("message" to "UDP multicast stream error or no signal received."),
@@ -110,6 +151,63 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     }
 
     acquireGlobalMulticastLock(context)
+    handler.postDelayed(freezeCheckRunnable, 1500)
+  }
+
+  private fun checkTracks() {
+    try {
+      val vCount = mediaPlayer.videoTracksCount
+      val aCount = mediaPlayer.audioTracksCount
+      hasVideoTrack = vCount > 0
+      hasAudioTrack = aCount > 0
+    } catch (_: Exception) {
+      hasVideoTrack = false
+      hasAudioTrack = false
+    }
+  }
+
+  private fun evaluateHealthStatus() {
+    if (released || activeUrl.isNullOrEmpty()) return
+
+    val nowMs = System.currentTimeMillis()
+    checkTracks()
+
+    val newStatus: String = when {
+      !mediaPlayer.isPlaying && (nowMs - lastProgressTimeMs > 4000) -> "NO_SIGNAL"
+      hasAudioTrack && !hasVideoTrack && !hasVout -> "AUDIO_ONLY"
+      hasVideoTrack && !hasVout && (nowMs - lastProgressTimeMs > 3000) -> "NO_VIDEO"
+      (nowMs - lastProgressTimeMs > 3500) && (hasVideoTrack || hasVout) -> "FREEZING"
+      hasVideoTrack || hasVout -> "ACTIVE"
+      else -> "UNSTABLE"
+    }
+
+    if (newStatus != currentStatus) {
+      currentStatus = newStatus
+      val detail = when (newStatus) {
+        "ACTIVE" -> "Multicast packets active & video valid"
+        "NO_SIGNAL" -> "No multicast UDP packets arriving"
+        "NO_VIDEO" -> "Packets arriving, no video track"
+        "FREEZING" -> "Video timestamps stopped progressing"
+        "AUDIO_ONLY" -> "Audio detected, video missing"
+        "UNSTABLE" -> "Packet loss or stream jitter"
+        else -> "Stream initializing"
+      }
+      dispatchHealthUpdate(newStatus, detail)
+    }
+  }
+
+  private fun dispatchHealthUpdate(status: String, detail: String) {
+    post {
+      if (!released) {
+        onHealthUpdate(
+          mapOf(
+            "status" to status,
+            "detail" to detail,
+            "url" to (activeUrl ?: "")
+          )
+        )
+      }
+    }
   }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -131,9 +229,19 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     } catch (_: Exception) {}
   }
 
+  fun setVideoDisabled(disabled: Boolean) {
+    isVideoDisabled = disabled
+    post {
+      if (released) return@post
+      videoLayout.visibility = if (disabled) View.GONE else View.VISIBLE
+    }
+  }
+
   fun setStreamUrl(url: String?) {
     if (released || url.isNullOrBlank() || url == activeUrl) return
     activeUrl = url
+    lastProgressTimeMs = System.currentTimeMillis()
+    currentStatus = "TUNING"
 
     post {
       if (released) return@post
@@ -157,6 +265,7 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         postDelayed({ applyMuteAndAspectRatio() }, 500)
         isPausedByLifecycle = false
       } catch (_: Exception) {
+        dispatchHealthUpdate("NO_SIGNAL", "Could not connect to UDP multicast address")
         onStreamError(
           mapOf("message" to "Could not play UDP multicast stream."),
         )
@@ -223,6 +332,7 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
   }
 
   override fun onDetachedFromWindow() {
+    handler.removeCallbacks(freezeCheckRunnable)
     releasePlayer()
     super.onDetachedFromWindow()
   }
