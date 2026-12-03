@@ -55,12 +55,15 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
       "--no-video-title-show",
       "--no-spu",
       "--no-osd",
+      "--avcodec-fast",
+      "--avcodec-skiploopfilter=4",
+      "--avcodec-skip-frame=1",
       "--aspect-ratio=16:9",
       "--custom-aspect-ratio=16:9",
       "--crop=16:9",
       "--autoscale",
-      "--network-caching=300",
-      "--udp-caching=300",
+      "--network-caching=200",
+      "--udp-caching=200",
       "--clock-jitter=0",
       "--clock-synchro=0",
       "--drop-late-frames",
@@ -141,8 +144,8 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         media.addOption(":aspect-ratio=16:9")
         media.addOption(":custom-aspect-ratio=16:9")
         media.addOption(":crop=16:9")
-        media.addOption(":network-caching=300")
-        media.addOption(":udp-caching=300")
+        media.addOption(":network-caching=200")
+        media.addOption(":udp-caching=200")
         media.addOption(":clock-jitter=0")
         media.addOption(":clock-synchro=0")
         mediaPlayer.media = media
@@ -202,8 +205,8 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
             media.addOption(":aspect-ratio=16:9")
             media.addOption(":custom-aspect-ratio=16:9")
             media.addOption(":crop=16:9")
-            media.addOption(":network-caching=300")
-            media.addOption(":udp-caching=300")
+            media.addOption(":network-caching=200")
+            media.addOption(":udp-caching=200")
             media.addOption(":clock-jitter=0")
             media.addOption(":clock-synchro=0")
             mediaPlayer.media = media
