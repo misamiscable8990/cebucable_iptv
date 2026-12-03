@@ -6,34 +6,30 @@ An ultra-responsive, high-performance Android TV IPTV Application engineered for
 
 ## 📺 Overview
 
-**CEBU CABLE IPTV** is a native-performance IPTV TV Player designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it provides instant UDP/RTP multicast video streaming, automatic aspect ratio zoom fitting, EPG channel guide previewing, and direct D-Pad remote control interaction.
+**CEBU CABLE IPTV** is a native-performance IPTV TV Player designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it provides instant UDP/RTP multicast video streaming in **Permanent True Full-Screen Playback Mode**, automatic aspect ratio zoom fitting, and direct D-Pad remote control channel switching.
 
 ---
 
 ## ✨ Key Features
 
-### 1. 🎥 True Full-Screen Playback Mode
-- **Zero-Border Full-Screen Display:** Hides status bars, navigation bars, and display cutouts for immersive edge-to-edge video playback.
-- **Aspect Ratio Fit & Zoom Adjust:** Video automatically fits and zoom-adjusts to fill 100% of the TV screen without horizontal black bars or distortion across both HD (16:9) and SD (4:3) streams.
-- **Direct Switching Triggers:** Automatically enters Full-Screen Mode after pressing **OK** twice in the channel guide, typing a channel number, or pressing **Channel Up / Down**.
+### 1. 🎥 Permanent True Full-Screen Playback Mode
+- **Edge-to-Edge Video View:** Video playback occupies 100% of the display with zero borders, paddings, or margins.
+- **Aspect Ratio Fit & Zoom Adjust:** Video automatically fits and zoom-adjusts to fill the entire TV screen edge-to-edge without horizontal black bars across both HD (16:9) and SD (4:3) streams.
+- **OSD Channel Banner:** Displays a sleek top-left channel info banner (`CH XX` + Channel Name) for 3.5s on channel change or when pressing OK/Enter on the remote.
 
-### 2. 📋 Interactive Channel Guide Mode (`guideOpen = true`)
-- **Live Channel Preview Box:** Displays the active video stream cleanly scaled inside the preview frame alongside channel metadata.
-- **76-Channel EPG List:** Fast D-Pad scrollable channel list with number indicators and selection highlights.
-
-### 3. 🎮 Android TV Remote Control Integration
-- **D-Pad & Navigation:** Full support for Arrow Up/Down, Left/Right, Enter/Center OK keys.
-- **Direct Number Input Search (`0-9`):** Type channel numbers directly on the remote to display an OSD search overlay (`CH XX`) and tune automatically in 3 seconds or immediately upon pressing OK.
-- **Channel Up / Channel Down:** Dedicated TV remote key handlers for quick channel stepping.
+### 2. 🎮 Android TV Remote Control Integration
+- **Arrow Up / Down & Channel Up / Down:** Instantly steps through live channels in true full-screen playback.
+- **Direct Number Key Input (`0-9`):** Type channel numbers directly on the remote to display an OSD search overlay (`CH XX`) and tune automatically in 3 seconds or immediately upon pressing OK.
+- **OK / Enter Key:** Triggers current channel info banner overlay.
 - **Auto-Update Trigger:** Long-pressing the OK/Play-Pause remote button for 1.5 seconds initiates an auto-update check.
 
-### 4. ⚡ LibVLC Native Acceleration & Stability
+### 3. ⚡ LibVLC Native Acceleration & Stability
 - **MediaCodec Hardware Acceleration:** Configured with `--avcodec-hw=any` for smooth 60fps decoding.
 - **Deinterlacing:** Hardware-assisted deinterlacing (`--deinterlace=1`, `--deinterlace-mode=blend`) eliminates interlace artifacts on SD 480i/576i and HD 1080i broadcast channels.
 - **Multicast Wifi Lock:** Automatically acquires Android `WifiManager.MulticastLock` to ensure uninterrupted UDP multicast packet reception on TV local networks.
 - **Dynamic Jitter Buffering:** Network & UDP caching configured to 800ms to eliminate stuttering during packet jitter.
 
-### 5. 🔄 Automatic App Updater Engine
+### 4. 🔄 Automatic App Updater Engine
 - Checks version status against the GitHub release configuration (`version.json`).
 - Displays on-screen update banners and initiates direct APK downloads and installations.
 
@@ -57,11 +53,12 @@ An ultra-responsive, high-performance Android TV IPTV Application engineered for
 ```
 Android-TV-IPTV-Player/
 ├── version.json                            # Root version definition for auto-updater
+├── README.md                               # Project documentation
 ├── artifacts/
 │   └── iptv-tv-player/
 │       ├── app/
 │       │   ├── _layout.tsx                 # Root layout & providers
-│       │   └── index.tsx                   # Main TV UI screen & remote event handler
+│       │   └── index.tsx                   # Main True Full-Screen TV UI & remote event handler
 │       ├── components/
 │       │   └── PlayerSurface.tsx           # React Native wrapper for native player
 │       ├── hooks/
@@ -103,4 +100,4 @@ To compile the production signed APK for deployment:
 
 - **Developer:** Paul David Caburnay
 - **Project:** CEBU CABLE IPTV
-- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.36`
+- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.37`

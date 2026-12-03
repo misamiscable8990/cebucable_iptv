@@ -3,14 +3,10 @@ import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
-  BackHandler,
   DeviceEventEmitter,
-  FlatList,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import PlayerSurface from '@/components/PlayerSurface';
@@ -22,7 +18,6 @@ import { StatusBar } from 'expo-status-bar';
 
 const STORAGE_KEY = 'iptv:last-channel';
 const REMOTE_KEY_EVENT = 'AndroidTVRemoteKey';
-const DOUBLE_SELECT_WINDOW_MS = 1600;
 const theme = colors.dark;
 
 function digitForRemoteKey(eventData: any): string | null {
@@ -59,56 +54,17 @@ function webKeyCode(key: string): number | null {
 
 export default function HomeScreen() {
   useKeepAwake();
-  const { updateAvailable, updateStatus, triggerAppUpdate } = useAppUpdate();
-  const { width, height } = useWindowDimensions();
-  const wideLayout = width > height || width >= 760;
+  const { updateStatus, triggerAppUpdate } = useAppUpdate();
   const [currentId, setCurrentId] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [pendingConfirmId, setPendingConfirmId] = useState<string | null>(null);
-  const [guideOpen, setGuideOpen] = useState(true);
   const [numberInput, setNumberInput] = useState('');
   const [invalidNumber, setInvalidNumber] = useState(false);
-  const [restoring, setRestoring] = useState(true);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
-  const [saveWarning, setSaveWarning] = useState(false);
   const [currentChannelOSD, setCurrentChannelOSD] = useState<Channel | null>(null);
 
-  const listRef = useRef<FlatList<Channel> | null>(null);
-  const pendingPressRef = useRef<{ channelId: string; at: number } | null>(null);
-  const pendingPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const numberInputRef = useRef('');
   const numberTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const osdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    let active = true;
-
-    const restoreChannel = async () => {
-      let savedId: string | null = null;
-      try {
-        savedId = await AsyncStorage.getItem(STORAGE_KEY);
-      } catch {
-        if (active) setSaveWarning(true);
-      }
-
-      if (active) {
-        const savedChannel = channels.find((channel) => channel.id === savedId);
-        const initialChannel = savedChannel ?? channels[0];
-        setCurrentId(initialChannel?.id ?? null);
-        setSelectedId(initialChannel?.id ?? null);
-        setSelectedIndex(Math.max(0, (initialChannel?.number ?? 1) - 1));
-        setRestoring(false);
-      }
-    };
-
-    void restoreChannel();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const currentChannel = useMemo(
     () => channels.find((channel) => channel.id === currentId) ?? channels[0],
@@ -124,23 +80,10 @@ export default function HomeScreen() {
     }, 3500);
   }, []);
 
-  const cancelPendingPress = useCallback(() => {
-    pendingPressRef.current = null;
-    if (pendingPressTimerRef.current) {
-      clearTimeout(pendingPressTimerRef.current);
-      pendingPressTimerRef.current = null;
-    }
-    setPendingConfirmId(null);
-  }, []);
-
   const commitChannel = useCallback((channel: Channel) => {
     setCurrentId(channel.id);
-    setSelectedId(channel.id);
-    setSelectedIndex(channel.number - 1);
-    setGuideOpen(false);
     setPlaybackError(null);
     setInvalidNumber(false);
-    cancelPendingPress();
     numberInputRef.current = '';
     setNumberInput('');
     if (numberTimerRef.current) {
@@ -148,10 +91,32 @@ export default function HomeScreen() {
       numberTimerRef.current = null;
     }
     showChannelOSD(channel);
-    void AsyncStorage.setItem(STORAGE_KEY, channel.id)
-      .then(() => setSaveWarning(false))
-      .catch(() => setSaveWarning(true));
-  }, [cancelPendingPress, showChannelOSD]);
+    void AsyncStorage.setItem(STORAGE_KEY, channel.id).catch(() => {});
+  }, [showChannelOSD]);
+
+  useEffect(() => {
+    let active = true;
+    const restoreChannel = async () => {
+      let savedId: string | null = null;
+      try {
+        savedId = await AsyncStorage.getItem(STORAGE_KEY);
+      } catch {}
+
+      if (active) {
+        const savedChannel = channels.find((channel) => channel.id === savedId);
+        const initialChannel = savedChannel ?? channels[0];
+        if (initialChannel) {
+          setCurrentId(initialChannel.id);
+          showChannelOSD(initialChannel);
+        }
+      }
+    };
+
+    void restoreChannel();
+    return () => {
+      active = false;
+    };
+  }, [showChannelOSD]);
 
   const changeChannelByStep = useCallback((step: number) => {
     const currentIndex = (currentChannel?.number ?? 1) - 1;
@@ -164,74 +129,11 @@ export default function HomeScreen() {
     }
   }, [commitChannel, currentChannel?.number]);
 
-  const handleChannelPress = useCallback((channel: Channel) => {
-    const now = Date.now();
-    const lastPress = pendingPressRef.current;
-    setSelectedId(channel.id);
-    setSelectedIndex(channel.number - 1);
-
-    if (
-      lastPress?.channelId === channel.id &&
-      now - lastPress.at <= DOUBLE_SELECT_WINDOW_MS
-    ) {
-      commitChannel(channel);
-      return;
-    }
-
-    pendingPressRef.current = { channelId: channel.id, at: now };
-    setPendingConfirmId(channel.id);
-    if (pendingPressTimerRef.current) {
-      clearTimeout(pendingPressTimerRef.current);
-    }
-    pendingPressTimerRef.current = setTimeout(() => {
-      pendingPressRef.current = null;
-      setPendingConfirmId((pendingId) =>
-        pendingId === channel.id ? null : pendingId,
-      );
-    }, DOUBLE_SELECT_WINDOW_MS);
-  }, [commitChannel]);
-
-  const openGuide = useCallback(() => {
-    if (currentChannel) {
-      setSelectedId(currentChannel.id);
-      setSelectedIndex(currentChannel.number - 1);
-    }
-    cancelPendingPress();
-    setGuideOpen(true);
-  }, [cancelPendingPress, currentChannel]);
-
-  const moveSelection = useCallback((step: number) => {
-    const nextIndex = Math.max(
-      0,
-      Math.min(channels.length - 1, selectedIndex + step),
-    );
-    const nextChannel = channels[nextIndex];
-    if (!nextChannel) return;
-    setSelectedIndex(nextIndex);
-    setSelectedId(nextChannel.id);
-    cancelPendingPress();
-    requestAnimationFrame(() => {
-      try {
-        listRef.current?.scrollToIndex({
-          index: nextIndex,
-          animated: true,
-          viewPosition: 0.5,
-        });
-      } catch {
-        listRef.current?.scrollToOffset({
-          offset: nextIndex * 57,
-          animated: true,
-        });
-      }
-    });
-  }, [cancelPendingPress, selectedIndex]);
-
   const appendChannelDigit = useCallback((digit: string) => {
     const nextInput = `${numberInputRef.current}${digit}`;
     numberInputRef.current = nextInput;
     setNumberInput(nextInput);
     setInvalidNumber(false);
-    cancelPendingPress();
     if (numberTimerRef.current) clearTimeout(numberTimerRef.current);
 
     numberTimerRef.current = setTimeout(() => {
@@ -249,7 +151,7 @@ export default function HomeScreen() {
         numberTimerRef.current = null;
       }, 1500);
     }, 3000);
-  }, [cancelPendingPress, commitChannel]);
+  }, [commitChannel]);
 
   const handleRemoteKey = useCallback((eventData: number | { keyCode: number; action: number; digit?: string }) => {
     const keyCode = typeof eventData === 'number' ? eventData : eventData.keyCode;
@@ -280,36 +182,19 @@ export default function HomeScreen() {
       return;
     }
 
-    // Arrow Down (20)
-    if (keyCode === 20) {
-      if (guideOpen) {
-        moveSelection(1);
-      } else {
-        changeChannelByStep(1);
-      }
+    // Arrow Down (20) / Arrow Up (19) / Channel Up (166) / Channel Down (167)
+    if (keyCode === 20 || keyCode === 167) {
+      changeChannelByStep(1);
       return;
     }
 
-    // Arrow Up (19)
-    if (keyCode === 19) {
-      if (guideOpen) {
-        moveSelection(-1);
-      } else {
-        changeChannelByStep(-1);
-      }
-      return;
-    }
-
-    // Channel Up (166) / Channel Down (167)
-    if (keyCode === 166 || keyCode === 167) {
-      const step = keyCode === 167 ? 1 : -1;
-      changeChannelByStep(step);
+    if (keyCode === 19 || keyCode === 166) {
+      changeChannelByStep(-1);
       return;
     }
 
     // OK / Enter / Center button (23, 66, 160)
     if (keyCode === 23 || keyCode === 66 || keyCode === 160) {
-      // If user typed digits and presses OK, tune IMMEDIATELY without waiting 3s!
       if (numberInputRef.current) {
         if (numberTimerRef.current) {
           clearTimeout(numberTimerRef.current);
@@ -330,11 +215,8 @@ export default function HomeScreen() {
         return;
       }
 
-      if (guideOpen) {
-        const channel = channels[selectedIndex];
-        if (channel) handleChannelPress(channel);
-      } else {
-        openGuide();
+      if (currentChannel) {
+        showChannelOSD(currentChannel);
       }
       return;
     }
@@ -342,11 +224,8 @@ export default function HomeScreen() {
     appendChannelDigit,
     changeChannelByStep,
     commitChannel,
-    guideOpen,
-    handleChannelPress,
-    moveSelection,
-    openGuide,
-    selectedIndex,
+    currentChannel,
+    showChannelOSD,
     triggerAppUpdate,
   ]);
 
@@ -382,19 +261,6 @@ export default function HomeScreen() {
   }, [handleRemoteKey]);
 
   useEffect(() => {
-    if (!guideOpen) return;
-    const subscription = BackHandler.addEventListener(
-      'hardwareBackPress',
-      () => {
-        cancelPendingPress();
-        setGuideOpen(false);
-        return true;
-      },
-    );
-    return () => subscription.remove();
-  }, [cancelPendingPress, guideOpen]);
-
-  useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'background' || nextAppState === 'inactive') {
         if (numberTimerRef.current) {
@@ -410,75 +276,16 @@ export default function HomeScreen() {
   }, []);
 
   useEffect(() => () => {
-    if (pendingPressTimerRef.current) clearTimeout(pendingPressTimerRef.current);
     if (numberTimerRef.current) clearTimeout(numberTimerRef.current);
     if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
     if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
   }, []);
 
-  const renderChannel = useCallback(
-    ({ item }: { item: Channel }) => {
-      const isPlaying = item.id === currentChannel?.id;
-      const isFocused = item.id === focusedId;
-      const isSelected = item.id === selectedId;
-      const needsConfirm = item.id === pendingConfirmId;
-
-      return (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Channel ${item.number}, ${item.name}${isSelected ? ', selected' : ''}${needsConfirm ? ', select again to play' : ''}`}
-          focusable
-          onFocus={() => {
-            setFocusedId(item.id);
-            setSelectedId(item.id);
-            setSelectedIndex(item.number - 1);
-          }}
-          onPress={() => handleChannelPress(item)}
-          style={[
-            styles.channelRow,
-            isPlaying && styles.channelRowPlaying,
-            (isFocused || isSelected) && styles.channelRowFocused,
-          ]}
-          testID={`channel-${item.number}`}
-        >
-          <Text style={[styles.channelNumber, isPlaying && styles.playingText]}>
-            {String(item.number).padStart(2, '0')}
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[styles.channelName, isPlaying && styles.playingText]}
-          >
-            {item.name}
-          </Text>
-          {needsConfirm ? (
-            <Text style={styles.confirmHint}>OK AGAIN</Text>
-          ) : isSelected || isPlaying ? (
-            <View style={styles.selectedDot} />
-          ) : (
-            <Feather name="chevron-right" size={16} color={theme.mutedForeground} />
-          )}
-        </Pressable>
-      );
-    },
-    [currentChannel?.id, focusedId, handleChannelPress, pendingConfirmId, selectedId],
-  );
-
-  const webInsets = Platform.OS === 'web';
-  const guideModePadding = {
-    paddingTop: webInsets ? 70 : 24,
-    paddingBottom: webInsets ? 34 : 24,
-    paddingHorizontal: wideLayout ? 36 : 18,
-  };
-
   return (
-    <View
-      style={[
-        styles.screen,
-        guideOpen ? guideModePadding : styles.fullscreenScreen,
-      ]}
-    >
+    <View style={styles.fullscreenScreen}>
       <StatusBar hidden translucent />
-      {/* Top-Level Visible Channel Number Search Overlay (works in Full Screen & Channel Guide) */}
+
+      {/* Top-Level Visible Channel Number Search Overlay */}
       {numberInput || invalidNumber ? (
         <View pointerEvents="none" style={styles.numberEntryOverlay}>
           <Text style={styles.numberEntryValue}>
@@ -490,8 +297,8 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* Top-Level Channel Info OSD Banner during Direct Channel Switching in Full Screen Video */}
-      {!guideOpen && currentChannelOSD && !numberInput && !invalidNumber ? (
+      {/* Top-Level Channel Info OSD Banner */}
+      {currentChannelOSD && !numberInput && !invalidNumber ? (
         <View pointerEvents="none" style={styles.channelOSDBanner}>
           <View style={styles.liveDot} />
           <Text style={styles.channelOSDNum}>
@@ -511,148 +318,41 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      <View style={[styles.header, !guideOpen && styles.hidden]}>
-        <View style={styles.brand}>
-          <View style={styles.brandIcon}>
-            <Feather name="radio" size={18} color={theme.primaryForeground} />
-          </View>
-          <Text style={styles.brandName}>CEBU CABLE IPTV</Text>
-        </View>
-        <View style={styles.headerMeta}>
-          <View style={styles.liveDot} />
-          <Text style={styles.headerMetaText}>{channels.length} CHANNELS</Text>
-        </View>
-      </View>
-
-      <View
-        style={[
-          styles.main,
-          {
-            flexDirection: guideOpen && !wideLayout ? 'column' : 'row',
-            gap: guideOpen ? (wideLayout ? 20 : 14) : 0,
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.playerColumn,
-            guideOpen
-              ? wideLayout
-                ? { flex: 1.7 }
-                : { height: Math.min(height * 0.36, 310) }
-              : styles.fullscreenPlayerColumn,
-          ]}
-        >
-          <View
-            style={[
-              styles.playerFrame,
-              !guideOpen && styles.fullscreenPlayerFrame,
-            ]}
-          >
-            {currentChannel ? (
-              <PlayerSurface
-                streamUrl={currentChannel.url}
-                remoteEnabled={!guideOpen}
-                onError={setPlaybackError}
-              />
-            ) : null}
-            {playbackError ? (
-              <View style={styles.errorOverlay}>
-                <Feather name="wifi-off" size={23} color={theme.destructive} />
-                <Text style={styles.errorTitle}>Stream unavailable</Text>
-                <Text style={styles.errorCopy}>{playbackError}</Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={[styles.nowPlaying, !guideOpen && styles.hidden]}>
-            <View style={styles.nowPlayingInfo}>
-              <Text style={styles.nowPlayingChannel}>
-                {currentChannel
-                  ? `CH ${String(currentChannel.number).padStart(2, '0')}`
-                  : 'STARTING'}
-              </Text>
-              <Text numberOfLines={1} style={styles.nowPlayingName}>
-                {restoring
-                  ? 'Tuning to your channel'
-                  : (currentChannel?.name ?? 'No channel available')}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.guide,
-            !guideOpen && styles.hidden,
-            wideLayout ? { flex: 1 } : { flex: 1 },
-          ]}
-        >
-          <View style={styles.guideHeader}>
-            <View>
-              <Text style={styles.guideTitle}>CHANNEL GUIDE</Text>
-              <Text style={styles.guideSubtitle}>
-                Select a channel twice to return to full screen
-              </Text>
-            </View>
-            <Text style={styles.guideCount}>{channels.length}</Text>
-          </View>
-          <FlatList
-            ref={listRef}
-            data={channels}
-            keyExtractor={(item) => item.id}
-            renderItem={renderChannel}
-            initialNumToRender={12}
-            windowSize={9}
-            maxToRenderPerBatch={12}
-            getItemLayout={(_, index) => ({
-              length: 57,
-              offset: 57 * index,
-              index,
-            })}
-            onScrollToIndexFailed={({ index }) => {
-              listRef.current?.scrollToOffset({
-                offset: index * 57,
-                animated: true,
-              });
-            }}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.channelList}
+      {/* True Full-Screen Player View */}
+      <View style={styles.fullscreenPlayerFrame}>
+        {currentChannel ? (
+          <PlayerSurface
+            streamUrl={currentChannel.url}
+            remoteEnabled={true}
+            onError={setPlaybackError}
           />
-          <View style={styles.guideFooter}>
-            <Feather name="corner-down-right" size={14} color={theme.mutedForeground} />
-            <Text style={styles.guideFooterText}>
-              Use arrows to browse · press OK twice to watch
-            </Text>
+        ) : null}
+        {playbackError ? (
+          <View style={styles.errorOverlay}>
+            <Feather name="wifi-off" size={23} color={theme.destructive} />
+            <Text style={styles.errorTitle}>Stream unavailable</Text>
+            <Text style={styles.errorCopy}>{playbackError}</Text>
           </View>
-        </View>
-      </View>
-
-      <View style={[styles.footer, !guideOpen && styles.hidden]}>
-        <Text style={styles.footerNetwork}>
-          {saveWarning
-            ? 'LAST CHANNEL COULD NOT BE SAVED'
-            : `Developed and maintained by Paul David Caburnay\n© 2026 Made with dedication and passion v${CURRENT_VERSION}`}
-        </Text>
+        ) : null}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  fullscreenScreen: {
     flex: 1,
     backgroundColor: theme.background,
-    position: 'relative',
-  },
-  fullscreenScreen: {
     padding: 0,
     margin: 0,
     width: '100%',
     height: '100%',
   },
-  hidden: {
-    display: 'none',
+  fullscreenPlayerFrame: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: theme.playerBlack,
   },
   numberEntryOverlay: {
     position: 'absolute',
@@ -719,6 +419,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
   },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: theme.primary,
+  },
   updateStatusOverlay: {
     position: 'absolute',
     top: 40,
@@ -738,85 +444,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  header: {
-    height: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  brand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-  },
-  brandIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: theme.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandName: {
-    color: theme.foreground,
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-  },
-  headerMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: theme.card,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: theme.primary,
-  },
-  headerMetaText: {
-    color: theme.mutedForeground,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
-  main: {
-    flex: 1,
-    minHeight: 0,
-  },
-  playerColumn: {
-    minHeight: 0,
-    position: 'relative',
-  },
-  fullscreenPlayerColumn: {
-    flex: 1,
-    width: '100%',
-    height: '100%',
-  },
-  playerFrame: {
-    flex: 1,
-    minHeight: 150,
-    overflow: 'hidden',
-    borderRadius: 18,
-    backgroundColor: theme.playerBlack,
-    borderWidth: 1,
-    borderColor: theme.border,
-  },
-  fullscreenPlayerFrame: {
-    flex: 1,
-    width: '100%',
-    height: '100%',
-    minHeight: 0,
-    borderRadius: 0,
-    borderWidth: 0,
-  },
   errorOverlay: {
-    ...StyleSheet.absoluteFill,
+    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -835,153 +464,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 6,
     maxWidth: 350,
-  },
-  nowPlaying: {
-    minHeight: 100,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-    paddingTop: 12,
-  },
-  nowPlayingInfo: {
-    flex: 1,
-    paddingRight: 12,
-  },
-  nowPlayingChannel: {
-    color: theme.mutedForeground,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-    marginBottom: 5,
-  },
-  nowPlayingName: {
-    color: theme.foreground,
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: 0.1,
-  },
-  guide: {
-    minHeight: 0,
-    overflow: 'hidden',
-    backgroundColor: theme.card,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingTop: 15,
-    paddingBottom: 8,
-  },
-  guideHeader: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: 5,
-    marginBottom: 9,
-  },
-  guideTitle: {
-    color: theme.foreground,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-  },
-  guideSubtitle: {
-    color: theme.mutedForeground,
-    fontSize: 10,
-    marginTop: 5,
-  },
-  guideCount: {
-    color: theme.mutedForeground,
-    fontSize: 12,
-    fontWeight: '700',
-    paddingTop: 1,
-  },
-  channelList: {
-    paddingBottom: 6,
-  },
-  channelRow: {
-    height: 49,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    paddingHorizontal: 10,
-    marginBottom: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: theme.secondary,
-  },
-  channelRowPlaying: {
-    backgroundColor: theme.selectedChannel,
-    borderColor: theme.selectedChannelBorder,
-  },
-  channelRowFocused: {
-    borderColor: theme.primary,
-    backgroundColor: theme.selectedChannelFocused,
-  },
-  channelNumber: {
-    width: 26,
-    color: theme.mutedForeground,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  channelName: {
-    flex: 1,
-    color: theme.secondaryForeground,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  playingText: {
-    color: theme.primary,
-  },
-  selectedDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: theme.primary,
-    marginHorizontal: 4,
-  },
-  confirmHint: {
-    color: theme.primary,
-    fontSize: 8,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  guideFooter: {
-    height: 28,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    borderTopWidth: 1,
-    borderTopColor: theme.border,
-    marginTop: 2,
-  },
-  guideFooterText: {
-    color: theme.mutedForeground,
-    fontSize: 10,
-  },
-  footer: {
-    minHeight: 32,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-    marginTop: 4,
-  },
-  footerText: {
-    color: theme.mutedForeground,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-  },
-  footerNetwork: {
-    color: theme.mutedForeground,
-    fontSize: 10,
-    fontWeight: '600',
-    lineHeight: 15,
-    letterSpacing: 0.5,
   },
 });
