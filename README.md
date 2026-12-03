@@ -6,14 +6,15 @@ An ultra-responsive, high-performance Android TV IPTV Application & CCTV Multi-C
 
 ## 📺 Overview
 
-**CEBU CABLE IPTV** is a native-performance IPTV TV Player & Multi-Stream Monitor designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it features a **CCTV-Style 30-Channel Live Monitor Grid** playing 30 live channels simultaneously with real-time stream health and freeze/no-video detection, alongside full-screen inspect playback.
+**CEBU CABLE IPTV** is a native-performance IPTV TV Player & Multi-Stream Monitor designed specifically for Smart TVs and Android TV set-top boxes. Built on React Native and Expo with a custom native Kotlin LibVLC module, it features an optimized low-latency **CCTV-Style 30-Channel Live Monitor Grid** playing 30 live UDP multicast IP channels simultaneously with real-time stream health and freeze/no-video detection, alongside full-screen inspect playback.
 
 ---
 
 ## ✨ Key Features
 
-### 1. 📹 CCTV 30-Channel Simultaneous Live Monitor Grid
+### 1. 📹 CCTV 30-Channel Simultaneous Live Multicast Grid
 - **30 Live Streams Per Page:** Displays 30 live video channels simultaneously in a 6 columns x 5 rows CCTV monitoring matrix.
+- **Optimized Low-Latency UDP Engine:** Tuned LibVLC caching (`300ms`), `--clock-jitter=0`, and `--no-spu` for instant simultaneous multi-stream playback start without stream stalls.
 - **Page Pagination (30 CH/Page):** Easily paginates across all 90+ channels (Page 1: CH 01–30, Page 2: CH 31–60, Page 3: CH 61–90).
 - **Real-Time Stream Health & Freeze Detection:**
   - 🟢 `LIVE` (Green indicator: stream is playing normally).
@@ -31,11 +32,10 @@ An ultra-responsive, high-performance Android TV IPTV Application & CCTV Multi-C
 - **Direct Number Key Input (`0-9`):** Type channel numbers directly on the remote to display an OSD search overlay (`CH XX`) and jump directly to that channel.
 - **Auto-Update Trigger:** Long-pressing the OK/Play-Pause remote button for 1.5 seconds initiates an auto-update check.
 
-### 4. ⚡ LibVLC Native Acceleration & Stability
-- **MediaCodec Hardware Acceleration:** Configured with `--avcodec-hw=any` for smooth decoding across multiple streams.
-- **Deinterlacing:** Hardware-assisted deinterlacing (`--deinterlace=1`, `--deinterlace-mode=blend`) eliminates interlace artifacts on SD 480i/576i and HD 1080i broadcast channels.
-- **Multicast Wifi Lock:** Automatically acquires Android `WifiManager.MulticastLock` to ensure uninterrupted UDP multicast packet reception on TV local networks.
-- **Dynamic Jitter Buffering:** Network & UDP caching configured to 800ms to eliminate stuttering during packet jitter.
+### 4. ⚡ LibVLC Native Acceleration & Multicast Lock
+- **Global Multicast Lock:** Native Android `WifiManager.MulticastLock` acquired continuously across all active streams to prevent socket drops over Wi-Fi/Ethernet.
+- **MediaCodec Hardware Acceleration:** Configured with `--avcodec-hw=any` for smooth 60fps decoding.
+- **Low-Latency Network Buffering:** Network & UDP caching optimized to 300ms for immediate simultaneous playback.
 
 ### 5. 🔄 Automatic App Updater Engine
 - Checks version status against the GitHub release configuration (`version.json`).
@@ -108,4 +108,4 @@ To compile the production signed APK for deployment:
 
 - **Developer:** Paul David Caburnay
 - **Project:** CEBU CABLE IPTV
-- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.39`
+- **Footer Tagline:** `Developed and maintained by Paul David Caburnay © 2026 Made with dedication and passion v1.0.40`

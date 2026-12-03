@@ -14,20 +14,54 @@ import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 
 class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  companion object {
+    private var globalMulticastLock: WifiManager.MulticastLock? = null
+    private var lockRefCount = 0
+
+    @Synchronized
+    private fun acquireGlobalMulticastLock(context: Context) {
+      if (globalMulticastLock == null) {
+        val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        globalMulticastLock = wifiManager?.createMulticastLock("iptv-global-multicast")?.apply {
+          setReferenceCounted(false)
+        }
+      }
+      try {
+        if (globalMulticastLock?.isHeld == false) {
+          globalMulticastLock?.acquire()
+        }
+      } catch (_: Exception) {}
+      lockRefCount++
+    }
+
+    @Synchronized
+    private fun releaseGlobalMulticastLock() {
+      lockRefCount--
+      if (lockRefCount <= 0) {
+        lockRefCount = 0
+        try {
+          if (globalMulticastLock?.isHeld == true) {
+            globalMulticastLock?.release()
+          }
+        } catch (_: Exception) {}
+      }
+    }
+  }
+
   private val libVlc = LibVLC(
     context.applicationContext,
     arrayListOf(
       "--no-video-title-show",
+      "--no-spu",
+      "--no-osd",
       "--aspect-ratio=16:9",
       "--custom-aspect-ratio=16:9",
       "--crop=16:9",
       "--autoscale",
-      "--network-caching=800",
-      "--udp-caching=800",
-      "--clock-jitter=500",
+      "--network-caching=300",
+      "--udp-caching=300",
+      "--clock-jitter=0",
       "--clock-synchro=0",
-      "--deinterlace=1",
-      "--deinterlace-mode=blend",
       "--drop-late-frames",
       "--skip-frames",
       "--avcodec-hw=any"
@@ -35,9 +69,6 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
   )
   private val mediaPlayer = MediaPlayer(libVlc)
   private val videoLayout = VLCVideoLayout(context)
-  private val multicastLock: WifiManager.MulticastLock? =
-    (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
-      ?.createMulticastLock("iptv-tv-multicast")
   private var activeUrl: String? = null
   private var released = false
   private var remoteEnabled = true
@@ -52,7 +83,6 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
       videoLayout,
       LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
     )
-    // Pass videoBestFit = false to allow VLC to zoom and fill the preview box / screen container
     mediaPlayer.attachViews(videoLayout, null, true, false)
     applyAspectRatio()
 
@@ -62,30 +92,20 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         MediaPlayer.Event.Playing,
         MediaPlayer.Event.ESAdded -> {
           post { applyAspectRatio() }
-          postDelayed({ applyAspectRatio() }, 300)
-          postDelayed({ applyAspectRatio() }, 800)
+          postDelayed({ applyAspectRatio() }, 200)
+          postDelayed({ applyAspectRatio() }, 500)
         }
         MediaPlayer.Event.EncounteredError -> {
           post {
             onStreamError(
-              mapOf("message" to "No multicast video was received. Check the TV network and stream."),
+              mapOf("message" to "UDP multicast stream error or no signal received."),
             )
           }
         }
       }
     }
-    try {
-      multicastLock?.let { lock ->
-        lock.setReferenceCounted(false)
-        if (!lock.isHeld) lock.acquire()
-      }
-    } catch (_: SecurityException) {
-      post {
-        onStreamError(
-          mapOf("message" to "Multicast access is unavailable on this TV network."),
-        )
-      }
-    }
+
+    acquireGlobalMulticastLock(context)
   }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -118,20 +138,20 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         media.addOption(":aspect-ratio=16:9")
         media.addOption(":custom-aspect-ratio=16:9")
         media.addOption(":crop=16:9")
-        media.addOption(":network-caching=800")
-        media.addOption(":udp-caching=800")
-        media.addOption(":clock-jitter=500")
+        media.addOption(":network-caching=300")
+        media.addOption(":udp-caching=300")
+        media.addOption(":clock-jitter=0")
         media.addOption(":clock-synchro=0")
         mediaPlayer.media = media
         media.release()
         mediaPlayer.play()
         applyAspectRatio()
-        postDelayed({ applyAspectRatio() }, 300)
-        postDelayed({ applyAspectRatio() }, 800)
+        postDelayed({ applyAspectRatio() }, 200)
+        postDelayed({ applyAspectRatio() }, 500)
         isPausedByLifecycle = false
       } catch (_: Exception) {
         onStreamError(
-          mapOf("message" to "Could not open this UDP stream. Check its address and port."),
+          mapOf("message" to "Could not play UDP multicast stream."),
         )
       }
     }
@@ -161,23 +181,12 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
           mediaPlayer.stop()
         } catch (_: Exception) {}
       }
-      try {
-        if (multicastLock?.isHeld == true) {
-          multicastLock.release()
-        }
-      } catch (_: Exception) {}
     }
   }
 
   private fun resumePlaybackFromBackground() {
     post {
       if (released) return@post
-      try {
-        if (multicastLock?.isHeld == false) {
-          multicastLock.acquire()
-        }
-      } catch (_: Exception) {}
-
       if (isPausedByLifecycle && !activeUrl.isNullOrEmpty()) {
         isPausedByLifecycle = false
         try {
@@ -188,16 +197,16 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
             media.addOption(":aspect-ratio=16:9")
             media.addOption(":custom-aspect-ratio=16:9")
             media.addOption(":crop=16:9")
-            media.addOption(":network-caching=800")
-            media.addOption(":udp-caching=800")
-            media.addOption(":clock-jitter=500")
+            media.addOption(":network-caching=300")
+            media.addOption(":udp-caching=300")
+            media.addOption(":clock-jitter=0")
             media.addOption(":clock-synchro=0")
             mediaPlayer.media = media
             media.release()
             mediaPlayer.play()
             applyAspectRatio()
-            postDelayed({ applyAspectRatio() }, 300)
-            postDelayed({ applyAspectRatio() }, 800)
+            postDelayed({ applyAspectRatio() }, 200)
+            postDelayed({ applyAspectRatio() }, 500)
           }
         } catch (_: Exception) {}
       }
@@ -217,9 +226,7 @@ class IptvPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
       mediaPlayer.detachViews()
       mediaPlayer.release()
       libVlc.release()
-      if (multicastLock?.isHeld == true) multicastLock.release()
-    } catch (_: Exception) {
-      // Cleanup should not prevent the Android view from detaching.
-    }
+    } catch (_: Exception) {}
+    releaseGlobalMulticastLock()
   }
 }
